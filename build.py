@@ -2,7 +2,7 @@
 """build.py —— 打包成便携 exe：  python build.py
 
 产物在 release/：
-    外设电量.exe      单文件，双击即用（面板）；带 --tray 常驻托盘
+    GearPanel.exe    单文件，双击即用（面板）；带 --tray 常驻托盘
     devices.json      声明式加设备（可选，exe 旁边的这份会被读取）
     plugins/          Python 插件目录（可选）
 只需要 PyInstaller（打包时用，运行时不需要 Python）：pip install pyinstaller
@@ -20,7 +20,7 @@ import tempfile
 import zlib
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-NAME = "外设电量"
+NAME = "GearPanel"
 ICON = os.path.join(ROOT, "assets", "app.ico")
 
 

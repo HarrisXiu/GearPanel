@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 from paths import ROOT
+from i18n import tr
 
 
 # --------------------------------------------------------------------------
@@ -55,24 +56,25 @@ class Reading:
     @property
     def charge_text(self) -> str:
         if self.charge_history_error:
-            return "充电记录不可用"
+            return tr("充电记录不可用")
         if self.charging and self.ok and not self.stale:
-            return "充电中"
+            return tr("充电中")
         if self.last_charge_end is None:
-            return "暂无充电记录"
+            return tr("暂无充电记录")
         minutes = max(0, int((time.time() - self.last_charge_end) / 60))
         days, rest = divmod(minutes, 1440)
         hours, mins = divmod(rest, 60)
-        elapsed = (f"{days} 天 {hours} 小时" if days else
-                   f"{hours} 小时 {mins} 分钟" if hours else f"{mins} 分钟")
-        return "距上次充电结束 " + elapsed
+        elapsed = (tr("{days} 天 {hours} 小时", days=days, hours=hours) if days else
+                   tr("{hours} 小时 {mins} 分钟", hours=hours, mins=mins) if hours else
+                   tr("{mins} 分钟", mins=mins))
+        return tr("距上次充电结束 {elapsed}", elapsed=elapsed)
 
     @property
     def parameter_text(self) -> str:
         if self.kind == "keyboard" and self.polling_rate is not None:
-            text = f"2.4G 配置回报率 {self.polling_rate} Hz"
+            text = f"{tr('2.4G 配置回报率')} {self.polling_rate} Hz"
             if self.wired_polling_rate is not None:
-                text += f" · 有线 {self.wired_polling_rate} Hz"
+                text += f" · {tr('有线')} {self.wired_polling_rate} Hz"
             return text
         return self.mouse_text
 
@@ -80,11 +82,11 @@ class Reading:
     def mouse_text(self) -> str:
         if self.kind != "mouse":
             return ""
-        dpi = str(self.dpi) if self.dpi is not None else "未读取"
+        dpi = str(self.dpi) if self.dpi is not None else tr("未读取")
         if self.dpi_y is not None and self.dpi_y != self.dpi:
             dpi += f" × {self.dpi_y}"
-        rate = f"{self.polling_rate} Hz" if self.polling_rate is not None else "未读取"
-        return f"DPI {dpi} · 配置回报率 {rate}"
+        rate = f"{self.polling_rate} Hz" if self.polling_rate is not None else tr("未读取")
+        return f"DPI {dpi} · {tr('配置回报率')} {rate}"
 
     @property
     def ok(self) -> bool:

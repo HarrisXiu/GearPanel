@@ -3,6 +3,7 @@ import colorsys
 
 import aa
 from canvas_ui import CanvasUI, BG, CARD, CARD_BORDER, SURF, TEXT, MUTED, ACCENT, BTN, UI
+from i18n import tr
 
 
 class RoundedMenu(CanvasUI):
@@ -97,7 +98,7 @@ class ColorPicker(CanvasUI):
         self.cache, self.used = {}, set()
         self.closed = False
         self.root = self.win = tk.Toplevel(owner.win)
-        self.win.title("灯光颜色")
+        self.win.title(tr("灯光颜色"))
         self.win.configure(bg=BG)
         self.win.overrideredirect(True)
         self.win.transient(owner.win)
@@ -149,8 +150,8 @@ class ColorPicker(CanvasUI):
         S, cv = self.S, self.cv
         self.used.clear()
         cv.delete("all")
-        cv.create_text(S(24), S(30), anchor="w", text="灯光颜色", fill=TEXT, font=self.f_title)
-        cv.create_text(S(24), S(54), anchor="w", text="选择色相，再调整明暗与饱和度", fill=MUTED, font=self.f_small)
+        cv.create_text(S(24), S(30), anchor="w", text=tr("灯光颜色"), fill=TEXT, font=self.f_title)
+        cv.create_text(S(24), S(54), anchor="w", text=tr("选择色相，再调整明暗与饱和度"), fill=MUTED, font=self.f_small)
         if self.sv_hue != self.hue:
             self.sv_image = self.gradient(S(320), S(190))
             self.sv_hue = self.hue
@@ -170,8 +171,8 @@ class ColorPicker(CanvasUI):
         cv.create_image(S(34), S(336), anchor="nw",
                         image=self.rrect(S(34), S(28), S(8), color, CARD))
         cv.create_text(S(82), S(350), anchor="w", text=color, fill=TEXT, font=self.f_btn)
-        self.button("cancel", S(132), S(390), 96, 36, "取消", BG, self.close)
-        self.button("confirm", S(240), S(390), 104, 36, "使用此颜色", BG, self.confirm, primary=True)
+        self.button("cancel", S(132), S(390), 96, 36, tr("取消"), BG, self.close)
+        self.button("confirm", S(240), S(390), 104, 36, tr("使用此颜色"), BG, self.confirm, primary=True)
         self.chrome.draw_close(cv, S(368))
         self.cache = {key: value for key, value in self.cache.items() if key in self.used}
 

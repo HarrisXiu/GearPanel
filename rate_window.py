@@ -8,6 +8,7 @@ import aa
 from canvas_ui import (CanvasUI, BG, CARD, CARD_BORDER, SURF, SURF_BORDER,
                        TEXT, MUTED, DIM, ACCENT, ACCENT_HI, UI)
 from mouse_rate import RawMouse, RateStats
+from i18n import device_name, diagnostic, tr
 
 
 class RateWindow(CanvasUI):
@@ -23,7 +24,7 @@ class RateWindow(CanvasUI):
         self.cache, self.used = {}, set()
         self.status_text = "等待鼠标移动"
         win = self.root = self.win = tk.Toplevel(parent)
-        win.title("鼠标回报率测试")
+        win.title(tr("鼠标回报率测试"))
         win.configure(bg=BG)
         win.transient(parent)
         self.sc = max(1.0, parent.winfo_fpixels("1i") / 96)
@@ -67,6 +68,12 @@ class RateWindow(CanvasUI):
             self.win.after_cancel(self.layout_job)
         self.layout_job = self.win.after(50, self.draw)
 
+    def update_language(self):
+        self.win.title(tr("鼠标回报率测试"))
+        if self.layout_job:
+            self.win.after_cancel(self.layout_job)
+        self.draw()
+
     def draw(self):
         if self.closed:
             return
@@ -79,17 +86,17 @@ class RateWindow(CanvasUI):
         cv.delete("all")
         pad, gap = S(28), S(16)
         full = width - pad * 2
-        cv.create_text(pad, S(43), anchor="w", text="鼠标回报率测试", fill=TEXT, font=self.f_title)
-        sub = self.reading.name
+        cv.create_text(pad, S(43), anchor="w", text=tr("鼠标回报率测试"), fill=TEXT, font=self.f_title)
+        sub = device_name(self.reading.name)
         if self.reading.polling_rate:
-            sub += f" · 配置 {self.reading.polling_rate} Hz"
+            sub += tr(" · 配置 {hz} Hz", hz=self.reading.polling_rate)
         cv.create_text(pad, S(73), anchor="w", text=sub, fill=MUTED, font=self.f_small)
         self.button("pause", width - pad - S(120), S(28), 120, 38,
-                    "继续测试" if self.paused else "暂停测试", BG, self.toggle_pause, primary=True)
+                    tr("继续测试") if self.paused else tr("暂停测试"), BG, self.toggle_pause, primary=True)
         card_w = (full - gap * 2) // 3
         self.value_items = []
-        descriptions = ("250 ms 滑动窗口峰值", "最近 250 ms 的报告频率", "有效滑动时间内的平均值")
-        for i, label in enumerate(("最高回报率", "实时回报率", "平均回报率")):
+        descriptions = (tr("250 ms 滑动窗口峰值"), tr("最近 250 ms 的报告频率"), tr("有效滑动时间内的平均值"))
+        for i, label in enumerate((tr("最高回报率"), tr("实时回报率"), tr("平均回报率"))):
             x, y, h = pad + i * (card_w + gap), S(104), S(116)
             cv.create_image(x, y, anchor="nw", image=self.rrect(card_w, h, S(18), CARD, BG, CARD_BORDER))
             cv.create_text(x + S(20), y + S(25), anchor="w", text=label, fill=MUTED, font=self.f_small)
@@ -110,14 +117,14 @@ class RateWindow(CanvasUI):
             [(aa.mix(ACCENT, SURF, .16), lambda px, py: aa.sd_circle(px, py, d / 2, d / 2, d / 2 - .5))]
             + self.glyph_layers("mouse", d, ACCENT_HI)))
         self.area.create_image(full / 2, mid - S(30), image=badge)
-        self.area.create_text(full / 2, mid + S(17), text="在这里快速移动鼠标", fill=TEXT, font=self.f_word)
-        self.area.create_text(full / 2, mid + S(47), text="仅统计当前鼠标 · 离开区域或切换窗口时停止采样",
+        self.area.create_text(full / 2, mid + S(17), text=tr("在这里快速移动鼠标"), fill=TEXT, font=self.f_word)
+        self.area.create_text(full / 2, mid + S(47), text=tr("仅统计当前鼠标 · 离开区域或切换窗口时停止采样"),
                               fill=MUTED, font=self.f_small)
         self.status_id = cv.create_text(pad, height - S(82), anchor="w", fill=MUTED, font=self.f_small)
-        cv.create_text(pad, height - S(46), anchor="w", text="持续快速画圈，观察回报率变化", fill=MUTED, font=self.f_small)
-        cv.create_text(pad, height - S(25), anchor="w", text="Windows 原始输入 · 暂停或重置后可重新测试", fill=DIM, font=self.f_small)
+        cv.create_text(pad, height - S(46), anchor="w", text=tr("持续快速画圈，观察回报率变化"), fill=MUTED, font=self.f_small)
+        cv.create_text(pad, height - S(25), anchor="w", text=tr("Windows 原始输入 · 暂停或重置后可重新测试"), fill=DIM, font=self.f_small)
         self.button("reset", width - pad - S(104), height - S(63), 104, 38,
-                    "重置统计", BG, self.reset)
+                    tr("重置统计"), BG, self.reset)
         self.update_values()
         self.cache = {key: value for key, value in self.cache.items() if key in self.used}
 
@@ -128,7 +135,7 @@ class RateWindow(CanvasUI):
             text = f"{value:.0f}"
             cv.itemconfigure(number, text=text, fill=ACCENT_HI if i == 1 and value > 0 else TEXT)
             cv.coords(unit, x + self.f_num.measure(text) + S(7), y + S(7))
-        cv.itemconfigure(self.status_id, text=self.status_text)
+        cv.itemconfigure(self.status_id, text=diagnostic(self.status_text))
 
     def leave(self, _event=None):
         if hasattr(self, "raw"):

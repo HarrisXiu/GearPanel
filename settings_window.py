@@ -9,6 +9,7 @@ from canvas_ui import (CanvasUI, BG, CARD, CARD_BORDER, SURF, SURF_BORDER,
 from device_settings import read_settings, apply_settings, SettingsError
 from settings_controls import RoundedMenu, ColorPicker
 from window_chrome import WindowChrome
+from i18n import device_name, diagnostic, tr
 
 
 class SettingsWindow(CanvasUI):
@@ -29,7 +30,7 @@ class SettingsWindow(CanvasUI):
         self.win = self.root = tk.Toplevel(parent)
         self.separate_axes = tk.BooleanVar(master=self.win, value=False)
         self.status = tk.StringVar(master=self.win, value="正在读取设备设置…")
-        self.win.title(f"设备设置 · {reading.name}")
+        self.win.title(self.window_title())
         self.win.configure(bg=BG)
         self.win.overrideredirect(True)
         self.win.transient(parent)
@@ -78,6 +79,14 @@ class SettingsWindow(CanvasUI):
                 self.last_window_size = size
                 self.queue_draw()
 
+    def window_title(self):
+        return f"{tr('设备设置')} · {device_name(self.reading.name)}"
+
+    def update_language(self):
+        self.close_popup()
+        self.win.title(self.window_title())
+        self.queue_draw()
+
     def queue_draw(self):
         if self.closed or self.layout_job is not None:
             return
@@ -107,9 +116,9 @@ class SettingsWindow(CanvasUI):
         self.cv = cv = self.head
         cv.delete("all")
         S, w = self.S, self.win.winfo_width()
-        self.text(S(28), S(40), "设备设置", self.f_title)
-        kind = "鼠标" if self.reading.kind == "mouse" else "键盘"
-        name = f"{self.reading.name} · {kind}"
+        self.text(S(28), S(40), tr("设备设置"), self.f_title)
+        kind = tr("鼠标") if self.reading.kind == "mouse" else tr("键盘")
+        name = f"{device_name(self.reading.name)} · {kind}"
         while self.f_sub.measure(name) > w - S(130):
             name = name[:-2] + "…"
         self.text(S(28), S(72), name, self.f_sub, MUTED)
@@ -184,9 +193,9 @@ class SettingsWindow(CanvasUI):
             return
         if self.current is None:
             self.card(x, y, w, S(184))
-            self.text(x + S(24), y + S(40), "读取设备设置", self.f_name)
-            self.text(x + S(24), y + S(76), "正在读取…" if self.busy else "暂未读取到当前配置", color=MUTED)
-            hint = "请移动鼠标唤醒后，点击下方重新读取。" if self.reading.kind == "mouse" else "请确认键盘已连接，再点击下方重新读取。"
+            self.text(x + S(24), y + S(40), tr("读取设备设置"), self.f_name)
+            self.text(x + S(24), y + S(76), tr("正在读取…") if self.busy else tr("暂未读取到当前配置"), color=MUTED)
+            hint = tr("请移动鼠标唤醒后，点击下方重新读取。") if self.reading.kind == "mouse" else tr("请确认键盘已连接，再点击下方重新读取。")
             self.text(x + S(24), y + S(112), hint, self.f_small, DIM)
             bottom = y + S(200)
         else:
@@ -206,12 +215,12 @@ class SettingsWindow(CanvasUI):
         keyboard = self.current.kind == "keyboard"
         h = S(166 if keyboard else 130)
         self.card(x, y, w, h)
-        self.text(x + S(22), y + S(29), "回报率", self.f_name)
-        self.text(x + w - S(22), y + S(29), "设备配置 · Hz", self.f_small, MUTED, anchor="e")
+        self.text(x + S(22), y + S(29), tr("回报率"), self.f_name)
+        self.text(x + w - S(22), y + S(29), tr("设备配置 · Hz"), self.f_small, MUTED, anchor="e")
         if keyboard:
             from settings_cherry import RATES
             options = [(f"{hz} Hz", str(hz)) for hz in reversed(RATES)]
-            for i, (label, variable) in enumerate((("2.4G 无线", self.rate), ("有线连接", self.wired_rate))):
+            for i, (label, variable) in enumerate(((tr("2.4G 无线"), self.rate), (tr("有线连接"), self.wired_rate))):
                 yy = y + S(58 + i * 48)
                 self.text(x + S(22), yy + S(18), label, color=MUTED)
                 self.choice_bar(f"rate-{i}", x + S(164), yy, w - S(186), options,
@@ -220,7 +229,7 @@ class SettingsWindow(CanvasUI):
             options = [(f"{hz} Hz", str(hz)) for hz in self.current.polling_rates]
             self.choice_bar("rate", x + S(20), y + S(58), w - S(40), options,
                             self.rate.get(), lambda value: self.set_value(self.rate, value))
-            self.text(x + S(22), y + S(111), "实际回报率可在主面板中单独测试", self.f_small, DIM)
+            self.text(x + S(22), y + S(111), tr("实际回报率可在主面板中单独测试"), self.f_small, DIM)
         return y + h
 
     def draw_mouse(self, x, y, w):
@@ -228,22 +237,22 @@ class SettingsWindow(CanvasUI):
         count = len(self.stage_vars)
         h = S(190 + count * 50)
         self.card(x, y, w, h)
-        self.text(x + S(22), y + S(29), "DPI 档位", self.f_name)
+        self.text(x + S(22), y + S(29), tr("DPI 档位"), self.f_name)
         maximum = self.current.max_dpi_stages
         self.text(x + S(122), y + S(29), f"{count} / {maximum}", self.f_small, MUTED)
-        self.button("add-stage", x + w - S(136), y + S(16), 114, 34, "+ 新增档位", CARD,
+        self.button("add-stage", x + w - S(136), y + S(16), 114, 34, tr("+ 新增档位"), CARD,
                     self.add_stage, enabled=not self.busy and count < maximum)
-        self.text(x + S(22), y + S(56), "选择当前档位，自由输入 DPI 数值", self.f_small, MUTED)
-        self.text(x + S(22), y + S(88), "分别设置 X / Y 轴", color=TEXT)
-        self.text(x + w - S(78), y + S(88), "独立调节" if self.separate_axes.get() else "同步调整",
+        self.text(x + S(22), y + S(56), tr("选择当前档位，自由输入 DPI 数值"), self.f_small, MUTED)
+        self.text(x + S(22), y + S(88), tr("分别设置 X / Y 轴"), color=TEXT)
+        self.text(x + w - S(78), y + S(88), tr("独立调节") if self.separate_axes.get() else tr("同步调整"),
                   self.f_small, MUTED, anchor="e")
         self.toggle("axes", x + w - S(66), y + S(76), self.separate_axes.get(),
                     self.set_axes, bg=CARD, enabled=not self.busy)
         cv.create_line(x + S(22), y + S(113), x + w - S(22), y + S(113), fill=CARD_BORDER)
-        self.text(x + S(32), y + S(133), "当前 / 档位", self.f_small, DIM)
+        self.text(x + S(32), y + S(133), tr("当前 / 档位"), self.f_small, DIM)
         separate = self.separate_axes.get()
         input_x, input_w = x + S(146), w - S(246)
-        self.text(input_x, y + S(133), "X DPI" if separate else "DPI · X/Y 同步", self.f_small, DIM)
+        self.text(input_x, y + S(133), "X DPI" if separate else tr("DPI · X/Y 同步"), self.f_small, DIM)
         if separate:
             self.text(input_x + (input_w + S(12)) / 2, y + S(133), "Y DPI", self.f_small, DIM)
         for i, (xv, yv) in enumerate(self.stage_vars):
@@ -258,7 +267,8 @@ class SettingsWindow(CanvasUI):
                 d, d, bg, [(ACCENT if on else DIM, lambda px, py: aa.stroke(aa.sd_circle(px, py, d / 2, d / 2, d / 2 - 1), 1.3))]
                 + ([(ACCENT, lambda px, py: aa.sd_circle(px, py, d / 2, d / 2, d * .22))] if on else [])))
             cv.create_image(cx, cy, image=radio, tags=(tag,))
-            self.text(x + S(53), cy, f"档位 {i + 1:02d}", self.f_btn, ACCENT_HI if selected else TEXT, tags=(tag,))
+            self.text(x + S(53), cy, tr("档位 {stage:02d}", stage=i + 1), self.f_btn,
+                      ACCENT_HI if selected else TEXT, tags=(tag,))
             self.hover(tag, cursor="hand2" if not self.busy else "")
             if not self.busy:
                 self.click(tag, lambda index=i: self.set_value(self.stage, index))
@@ -270,15 +280,15 @@ class SettingsWindow(CanvasUI):
                 self.field(input_x + fw + S(12), yy + S(3), fw, S(36), yv)
             else:
                 self.field(input_x, yy + S(3), input_w, S(36), xv)
-            self.button(f"delete-{i}", x + w - S(86), yy + S(5), 58, 32, "删除", row_fill,
+            self.button(f"delete-{i}", x + w - S(86), yy + S(5), 58, 32, tr("删除"), row_fill,
                         lambda index=i: self.remove_stage(index), enabled=not self.busy and count > 1)
-        self.text(x + S(22), y + h - S(21), self.current.dpi_hint, self.f_small, DIM)
+        self.text(x + S(22), y + h - S(21), tr(self.current.dpi_hint), self.f_small, DIM)
         return y + h
 
     def dropdown(self, tag, x, y, w, variable, choices):
         S, cv = self.S, self.cv
         item = cv.create_image(x, y, anchor="nw", tags=(tag,), image=self.rrect(w, S(36), S(10), SURF, CARD, SURF_BORDER))
-        self.text(x + S(13), y + S(18), variable.get(), color=MUTED if self.busy else TEXT, tags=(tag,))
+        self.text(x + S(13), y + S(18), tr(variable.get()), color=MUTED if self.busy else TEXT, tags=(tag,))
         cv.create_line(x + w - S(23), y + S(15), x + w - S(18), y + S(20),
                        x + w - S(13), y + S(15), fill=MUTED, width=S(1.5), tags=(tag,))
         self.hover(tag, cursor="" if self.busy else "hand2")
@@ -286,7 +296,7 @@ class SettingsWindow(CanvasUI):
             def open_menu():
                 self.close_popup()
                 bounds = (cv.winfo_rootx() + int(x), cv.winfo_rooty() + int(y - cv.canvasy(0) + S(40)), int(w))
-                self.popup = RoundedMenu(self, bounds, [(label, label) for label in choices],
+                self.popup = RoundedMenu(self, bounds, [(label, tr(label)) for label in choices],
                                          variable.get(), lambda value: self.set_value(variable, value))
             self.click(tag, open_menu)
         else:
@@ -297,29 +307,29 @@ class SettingsWindow(CanvasUI):
         S, cv = self.S, self.cv
         h = S(396)
         self.card(x, y, w, h)
-        self.text(x + S(22), y + S(29), "键盘灯光", self.f_name)
-        self.text(x + S(22), y + S(56), "灯效、明暗与色彩", self.f_small, MUTED)
-        self.text(x + w - S(78), y + S(32), "已开启" if self.light_on.get() else "已关闭", self.f_small, MUTED, anchor="e")
+        self.text(x + S(22), y + S(29), tr("键盘灯光"), self.f_name)
+        self.text(x + S(22), y + S(56), tr("灯效、明暗与色彩"), self.f_small, MUTED)
+        self.text(x + w - S(78), y + S(32), tr("已开启") if self.light_on.get() else tr("已关闭"), self.f_small, MUTED, anchor="e")
         self.toggle("light-on", x + w - S(66), y + S(20), self.light_on.get(),
                     lambda value: self.set_value(self.light_on, value), bg=CARD, enabled=not self.busy)
         control_x, control_w = x + w - S(266), S(244)
-        self.text(x + S(22), y + S(94), "灯效模式")
+        self.text(x + S(22), y + S(94), tr("灯效模式"))
         self.dropdown("light-mode", control_x, y + S(76), control_w, self.mode, LIGHT_MODES.values())
-        for i, (label, variable) in enumerate((("亮度", self.brightness), ("速度", self.speed))):
+        for i, (label, variable) in enumerate(((tr("亮度"), self.brightness), (tr("速度"), self.speed))):
             yy = y + S(130 + 50 * i)
             self.text(x + S(22), yy + S(18), label)
             self.choice_bar(f"light-step-{i}", control_x, yy, control_w,
                             [(value, str(value)) for value in range(5)], variable.get(),
                             lambda value, var=variable: self.set_value(var, value))
-        self.text(x + S(22), y + S(246), "灯光颜色")
+        self.text(x + S(22), y + S(246), tr("灯光颜色"))
         color = self.color.get()
         valid_color = color if re.fullmatch(r"#[0-9a-fA-F]{6}", color) else MUTED
         cv.create_image(control_x - S(42), y + S(228), anchor="nw",
                         image=self.rrect(S(34), S(36), S(10), valid_color, CARD))
         self.field(control_x, y + S(228), S(142), S(36), self.color)
-        self.button("custom-color", control_x + S(152), y + S(228), 92, 36, "更多颜色", CARD,
+        self.button("custom-color", control_x + S(152), y + S(228), 92, 36, tr("更多颜色"), CARD,
                     self.choose_color, enabled=not self.busy)
-        self.text(x + S(22), y + S(296), "常用颜色", self.f_small, MUTED)
+        self.text(x + S(22), y + S(296), tr("常用颜色"), self.f_small, MUTED)
         palette = ("#FF74D9", "#5B8CFF", "#A78BFA", "#34D399", "#FBBF24", "#FF6B6B", "#FFFFFF")
         for i, value in enumerate(palette):
             xx, tag = x + w - S(266) + S(36 * i), f"color-{i}"
@@ -334,17 +344,17 @@ class SettingsWindow(CanvasUI):
             else:
                 cv.tag_unbind(tag, "<Button-1>")
         cv.create_line(x + S(22), y + S(329), x + w - S(22), y + S(329), fill=CARD_BORDER)
-        self.text(x + S(22), y + S(355), "多彩模式")
+        self.text(x + S(22), y + S(355), tr("多彩模式"))
         self.toggle("colorful", x + w - S(66), y + S(343), self.colorful.get(),
                     lambda value: self.set_value(self.colorful, value), bg=CARD, enabled=not self.busy)
-        self.text(x + S(22), y + S(379), "颜色与速度的效果取决于所选灯效", self.f_small, DIM)
+        self.text(x + S(22), y + S(379), tr("颜色与速度的效果取决于所选灯效"), self.f_small, DIM)
         return y + h
 
     def draw_footer(self):
         self.cv = cv = self.foot
         S, w = self.S, self.win.winfo_width()
         cv.delete("all")
-        status = self.status.get()
+        status = diagnostic(self.status.get())
         item = self.text(S(48), S(23), status, self.f_small, self.status_color,
                          width=w - S(96), anchor="nw")
         box = cv.bbox(item)
@@ -354,12 +364,12 @@ class SettingsWindow(CanvasUI):
         cv.create_image(S(28), S(6), anchor="nw", tags=("footer-bg",),
                         image=self.rrect(w - S(56), h - S(22), S(16), SURF, BG, SURF_BORDER))
         cv.tag_lower("footer-bg")
-        self.button("reload", w - S(286), h - S(65), 112, 38, "重新读取", SURF,
+        self.button("reload", w - S(286), h - S(65), 112, 38, tr("重新读取"), SURF,
                     self.reload, enabled=not self.busy)
         self.button("apply", w - S(160), h - S(65), 112, 38,
-                    "正在应用…" if self.applying else "应用设置", SURF, self.apply,
+                    tr("正在应用…") if self.applying else tr("应用设置"), SURF, self.apply,
                     primary=True, enabled=not self.busy and self.current is not None)
-        self.text(S(48), h - S(45), "修改后点击应用", self.f_small, DIM)
+        self.text(S(48), h - S(45), tr("修改后点击应用"), self.f_small, DIM)
         self.chrome.draw_grip(cv, w, h)
 
     def scroll_changed(self, first, last):

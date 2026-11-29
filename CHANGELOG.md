@@ -1,6 +1,12 @@
 # 更新记录
 
-## [v1.1.0](https://github.com/HarrisXiu/2.4g-Battery-level-display/releases/tag/v1.1.0) · 2026-11-29
+## [v1.1.0](https://github.com/HarrisXiu/GearPanel/releases/tag/v1.1.0) · 2026-11-29
+
+### 更名与语言
+
+- 项目更名为「外设面板 / GearPanel」，主程序文件名为 `GearPanel.exe`。
+- 顶栏新增中文 / English 切换。面板、子窗口和托盘即时更新，重启后保留选择，命令行文本和帮助也使用该语言。
+- 新增 [英文使用说明](README.en.md)。
 
 ### 查看和测试鼠标参数
 
@@ -31,10 +37,10 @@
 ### 下载和验证
 
 - 提供 Windows x64 便携 ZIP 和单文件 EXE，继续使用原来的配置和插件目录结构。
-- 78 项自动测试覆盖协议、设置写入与恢复、回报率统计和充电计时。[验证记录](VALIDATION.md)
+- 81 项自动测试覆盖协议、设置写入与恢复、回报率统计、充电计时及语言配置。[验证记录](VALIDATION.md)
 
-[查看自 v1.0.0 以来的代码变更](https://github.com/HarrisXiu/2.4g-Battery-level-display/compare/v1.0.0...v1.1.0)
+[查看自 v1.0.0 以来的代码变更](https://github.com/HarrisXiu/GearPanel/compare/v1.0.0...v1.1.0)
 
-## [v1.0.0](https://github.com/HarrisXiu/2.4g-Battery-level-display/releases/tag/v1.0.0) · 2026-10-17
+## [v1.0.0](https://github.com/HarrisXiu/GearPanel/releases/tag/v1.0.0) · 2026-10-17
 
 首次发布。支持 Windows 面板、托盘和命令行读取无线键鼠电量，可通过 JSON 和 Python 插件添加设备。

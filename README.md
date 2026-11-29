@@ -1,8 +1,8 @@
-# 外设电量
+# 外设面板 · GearPanel
 
 在 Windows 面板、托盘或命令行查看无线键鼠的电量和充电状态。程序通过 HID 接口直接读取设备，可离线运行，无需安装厂商驱动。
 
-**[下载最新版](https://github.com/HarrisXiu/2.4g-Battery-level-display/releases/latest)** · **[更新记录](CHANGELOG.md)**
+**[English](README.en.md)** · **[下载最新版](https://github.com/HarrisXiu/GearPanel/releases/latest)** · **[更新记录](CHANGELOG.md)**
 
 - 查看支持型号的当前 DPI、配置回报率和距上次充电结束的时间。
 - 调整 ATK F1 V2 Ultimate、雷柏 VT3S Air Max 和 VGN Y2 Master 的 DPI 档位与回报率，或调整 Cherry MX 8.3 的回报率和灯光。
@@ -26,39 +26,40 @@
 
 ## 下载
 
-到 **[Releases](https://github.com/HarrisXiu/2.4g-Battery-level-display/releases/latest)** 下载最新版：
+到 **[Releases](https://github.com/HarrisXiu/GearPanel/releases/latest)** 下载最新版：
 
 | 文件 | 说明 |
 |---|---|
-| `BatteryMonitor-vX.Y.Z-windows-x64.zip`（推荐） | 解压到可写目录，双击 `外设电量.exe`。附带 `devices.json`、`plugins/`、使用说明和更新记录 |
-| `BatteryMonitor-vX.Y.Z.exe` | 只有程序本体，可改名为 `外设电量.exe` |
+| `GearPanel-vX.Y.Z-windows-x64.zip`（推荐） | 解压到可写目录，双击 `GearPanel.exe`。附带 `devices.json`、`plugins/`、使用说明和更新记录 |
+| `GearPanel-vX.Y.Z.exe` | 单独运行的便携程序 |
 
 系统要求 Windows 10 或 11（x64）。exe 未签名，可在 Release 页面核对 SHA256，或[从源码打包](#从源码打包-exe)。
 
-从旧版升级时，先关闭面板并退出托盘，再替换 exe。原目录里的 `config.json`、`charge-history.json`、`settings-backups/`、`devices.json` 和 `plugins/` 可继续使用。
+从旧版升级时，先关闭面板并退出托盘，再把新版 exe 放进原目录。已开启开机自启时，可在新版中关闭后重新开启，使快捷方式指向新版。原目录里的 `config.json`、`charge-history.json`、`settings-backups/`、`devices.json` 和 `plugins/` 可继续使用。
 
 ## 使用
 
 | 命令 | 作用 |
 |---|---|
-| `外设电量.exe` | 打开面板 |
-| `外设电量.exe --tray` | 托盘常驻 |
-| `外设电量.exe --once [--json]` | 读一次，打印后退出 |
-| `外设电量.exe --list` | 列出所有 HID 接口：VID:PID、usage page、报告长度、Report ID |
-| `外设电量.exe --sniff VID:PID [--seconds 30]` | 监听某个设备上报的报文（摸新协议用） |
-| `外设电量.exe --autostart on\|off\|status` | 开机自启 |
-| `外设电量.exe --quit` | 让后台托盘退出 |
+| `GearPanel.exe` | 打开面板 |
+| `GearPanel.exe --tray` | 托盘常驻 |
+| `GearPanel.exe --once [--json]` | 读一次，打印后退出 |
+| `GearPanel.exe --list` | 列出所有 HID 接口：VID:PID、usage page、报告长度、Report ID |
+| `GearPanel.exe --sniff VID:PID [--seconds 30]` | 监听某个设备上报的报文（摸新协议用） |
+| `GearPanel.exe --autostart on\|off\|status` | 开机自启 |
+| `GearPanel.exe --quit` | 让后台托盘退出 |
 
-从源码运行时把 `外设电量.exe` 换成 `python main.py`（需要 Python 3.10+，自带 tkinter 即可）。
+从源码运行时把 `GearPanel.exe` 换成 `python main.py`（需要 Python 3.10+，自带 tkinter 即可）。
 
 > exe 是窗口程序（不弹黑窗）。在 cmd / PowerShell 里直接运行 `--once`、`--list` 时，输出会接回当前控制台，
-> 但提示符可能先回来；想要干净的输出用 `外设电量.exe --list | more`，或用源码的 `python main.py --list`。
+> 但提示符可能先回来；想要干净的输出用 `GearPanel.exe --list | more`，或用源码的 `python main.py --list`。
 
 ### 面板
 
 - 每台设备一张卡片：设备图标、型号、环形电量表、电量状态，以及「充电中 / 休眠中」标签。
 - **拖动窗口边框可改大小**：宽度够就两三列并排，窄了自动变成一列；卡片多时中间区域用滚轮滚动，设置栏始终在底部。窗口大小会记住。
 - 设置栏：刷新间隔（30 秒 ~ 30 分钟）、自动刷新、开机自启、启动 / 退出托盘。
+- 点击顶栏的 **English** 或 **中文**，即时切换面板、设备设置、回报率测试和托盘的语言。程序会记住选择，命令行的帮助和文本输出也会使用该语言。
 - Windows 指针速度适用于所有鼠标。100% 对应 Windows 默认档，程序打开时显示当前系统档位。拖动滑块或输入 10%–200%（每档 10%），按回车或点击「应用速度」保存。
 
 ### 距上次充电计时
@@ -321,6 +322,7 @@ python main.py --tray --debug   # 托盘图标正常（Ctrl+C 或 python main.py
 
 | 键 | 含义 |
 |---|---|
+| `language` | 界面语言，`zh-CN`（默认）或 `en` |
 | `interval` | 刷新间隔（秒），面板里可改 |
 | `window` | 面板窗口大小，拖动后自动记住 |
 | `hidden` | 不想显示的设备 key，如 `["046D:C54D#1"]`（key 用 `--once --json` 查看） |
@@ -330,7 +332,7 @@ python main.py --tray --debug   # 托盘图标正常（Ctrl+C 或 python main.py
 
 ```bash
 pip install pyinstaller      # 只有打包时需要
-python build.py              # 产物在 release/：外设电量.exe + devices.json + plugins/
+python build.py              # 产物在 release/：GearPanel.exe + devices.json + plugins/
 ```
 
 单文件约 12 MB。打包前先退出正在运行的托盘 / 面板（否则 exe 被占用无法覆盖）。

@@ -18,6 +18,7 @@ import pointer_speed
 from canvas_ui import (CanvasUI, BG, CARD, CARD_BORDER, CARD_BORDER_HI, SURF,
                        SURF_BORDER, TRACK, BTN, BTN_HI, TEXT, MUTED, DIM, AMBER,
                        ACCENT, ACCENT_HI, ACCENT_OFF, UI)
+from i18n import current_language, device_name, diagnostic, set_language, tr
 
 KIND_LABEL = {"keyboard": "键盘", "mouse": "鼠标", "headset": "耳机", "other": "设备"}
 KIND_ORDER = {"keyboard": 0, "mouse": 1, "headset": 2, "other": 3}
@@ -106,7 +107,9 @@ class Panel(CanvasUI):
         self.tk = tk
         _enable_dpi()
         self.root = tk.Tk()
-        self.root.title(config.PANEL_TITLE)
+        self.cfg = config.load()
+        set_language(self.cfg["language"])
+        self.root.title(tr("外设面板"))
         self.root.configure(bg=BG)
         self.root.resizable(True, True)
         try:
@@ -137,8 +140,8 @@ class Panel(CanvasUI):
         self.cv = self.head                              # 控件函数画到"当前画布"上
         _dark_titlebar(self.root)
 
-        self.cfg = config.load()
         self.init_pointer_speed()
+        self.language_error = False
         self.state = {"busy": False, "auto": True, "boot": config.autostart_enabled(),
                       "tray": False, "scanned": False}
         self.readings: list = []
@@ -212,13 +215,15 @@ class Panel(CanvasUI):
 
     def init_pointer_speed(self):
         tk = self.tk
-        self.speed_hint = f"{pointer_speed.MIN_PERCENT}%–{pointer_speed.MAX_PERCENT}% · 每档 {pointer_speed.STEP_PERCENT}%"
+        self.speed_range = {"low": pointer_speed.MIN_PERCENT, "high": pointer_speed.MAX_PERCENT,
+                            "step": pointer_speed.STEP_PERCENT}
+        self.speed_hint = ("{low}%–{high}% · 每档 {step}%", self.speed_range)
         self.speed_color = MUTED
         try:
             percent = pointer_speed.get_percent()
         except OSError:
             percent = pointer_speed.DEFAULT_PERCENT
-            self.speed_hint, self.speed_color = "无法读取当前指针速度", AMBER
+            self.speed_hint, self.speed_color = ("无法读取当前指针速度", {}), AMBER
         self.speed_value = tk.StringVar(master=self.foot, value=str(percent))
         self.speed_level = percent
         self.speed_slider = tk.Canvas(self.foot, bg=SURF, borderwidth=0,
@@ -291,14 +296,15 @@ class Panel(CanvasUI):
             percent = pointer_speed.parse_percent(self.speed_value.get())
             pointer_speed.set_percent(percent)
         except ValueError:
-            self.speed_hint = f"请输入 {pointer_speed.MIN_PERCENT}–{pointer_speed.MAX_PERCENT} 之间、{pointer_speed.STEP_PERCENT} 的倍数"
+            self.speed_hint = ("请输入 {low}–{high} 之间、{step} 的倍数", self.speed_range)
             self.speed_color = AMBER
         except OSError:
-            self.speed_hint, self.speed_color = "Windows 未能保存指针速度，请重试", AMBER
+            self.speed_hint, self.speed_color = ("Windows 未能保存指针速度，请重试", {}), AMBER
         else:
             self.speed_value.set(str(percent))
-            self.speed_hint, self.speed_color = f"已应用 {percent}%", ACCENT
-        self.foot.itemconfigure("pointer-speed-hint", text=self.speed_hint, fill=self.speed_color)
+            self.speed_hint, self.speed_color = ("已应用 {percent}%", {"percent": percent}), ACCENT
+        message, values = self.speed_hint
+        self.foot.itemconfigure("pointer-speed-hint", text=tr(message, **values), fill=self.speed_color)
         return "break"
 
 
@@ -306,7 +312,9 @@ class Panel(CanvasUI):
     def charge_label(self, r, width):
         text = r.charge_text
         if self.f_small.measure(text) > width:
-            text = text.replace("距上次充电结束 ", "充电后 ")
+            prefix = tr("距上次充电结束 {elapsed}", elapsed="")
+            if text.startswith(prefix):
+                text = tr("充电后 {elapsed}", elapsed=text[len(prefix):])
         if self.f_small.measure(text) <= width:
             return text
         while text and self.f_small.measure(text + "…") > width:
@@ -336,7 +344,7 @@ class Panel(CanvasUI):
         tx = x + S(20) + D + S(14)
         ring_d = S(RING)
         maxw = W - (tx - x) - ring_d - S(36)
-        name = r.name
+        name = r.name if r.key in self.cfg["names"] else device_name(r.name)
         if self.f_name.measure(name) > maxw:
             while name and self.f_name.measure(name + "…") > maxw:
                 name = name[:-1]
@@ -344,46 +352,46 @@ class Panel(CanvasUI):
         cv.create_text(tx, y + S(33), anchor="w", text=name, fill=TEXT,
                        font=self.f_name, tags=(tag,))
         cv.create_text(tx, y + S(56), anchor="w", fill=MUTED, font=self.f_small,
-                       text=f"{r.brand} · {KIND_LABEL.get(r.kind, '设备')}", tags=(tag,))
+                       text=f"{tr(r.brand)} · {tr(KIND_LABEL.get(r.kind, '设备'))}", tags=(tag,))
 
         # 状态词 + 标签
         lx, ly = x + S(20), y + S(98)
         if ok:
-            word = ("电量充足" if r.level >= 60 else "电量中等" if r.level >= 30
-                    else "电量偏低")
+            word = (tr("电量充足") if r.level >= 60 else tr("电量中等") if r.level >= 30
+                    else tr("电量偏低"))
             cv.create_text(lx, ly, anchor="w", text=word, fill=col, font=self.f_word,
                            tags=(tag,))
             lx += self.f_word.measure(word) + S(12)
         if r.charging:
-            lx = self.pill(lx, ly, "⚡ 充电中", level_hex(100), (tag,))
+            lx = self.pill(lx, ly, tr("⚡ 充电中"), level_hex(100), (tag,))
         if r.stale:
-            lx = self.pill(lx, ly, "休眠中", AMBER, (tag,))
+            lx = self.pill(lx, ly, tr("休眠中"), AMBER, (tag,))
         # 底部一行
         when = time.strftime("%H:%M", time.localtime(r.ts))
         if r.stale:
-            foot, fc = f"显示 {when} 的读数，动一下设备即可刷新", DIM
+            foot, fc = tr("显示 {when} 的读数，动一下设备即可刷新", when=when), DIM
         elif not ok:
-            foot, fc = r.error or "读取失败", AMBER
+            foot, fc = diagnostic(r.error) or tr("读取失败"), AMBER
         else:
-            foot, fc = f"{when} 读取", DIM
+            foot, fc = tr("{when} 读取", when=when), DIM
             if r.note.startswith("设备原始电量"):
-                foot = f"{when} 读取 · 原始电量"
+                foot = tr("{when} 读取 · 原始电量", when=when)
             elif r.note.startswith("官方电压曲线"):
-                foot = f"{when} 读取 · 电压估算"
+                foot = tr("{when} 读取 · 电压估算", when=when)
         cv.create_text(x + S(20), y + S(127), anchor="w", text=foot, fill=fc,
                        font=self.f_small, width=W - ring_d - S(56), tags=(tag,))
 
         if r.kind == "mouse":
-            dpi = str(r.dpi) if r.dpi is not None else "未读取 / 暂不支持"
+            dpi = str(r.dpi) if r.dpi is not None else tr("未读取 / 暂不支持")
             if r.dpi_y is not None and r.dpi_y != r.dpi:
                 dpi += f" × {r.dpi_y}"
             cv.create_text(x + S(20), y + S(153), anchor="w",
                            text=f"DPI  {dpi}", fill=MUTED, font=self.f_small, tags=(tag,))
-            rate = f"{r.polling_rate} Hz" if r.polling_rate else "未读取"
+            rate = f"{r.polling_rate} Hz" if r.polling_rate else tr("未读取")
             cv.create_text(x + S(20), y + S(177), anchor="w",
-                           text=f"配置回报率  {rate}", fill=DIM, font=self.f_small, tags=(tag,))
+                           text=f"{tr('配置回报率')}  {rate}", fill=DIM, font=self.f_small, tags=(tag,))
             button_tag = f"rate-test-{i}"
-            cv.create_text(x + W - S(20), y + S(177), anchor="e", text="回报率测试 →",
+            cv.create_text(x + W - S(20), y + S(177), anchor="e", text=tr("回报率测试 →"),
                            fill=ACCENT_HI, font=self.f_small, tags=(tag, button_tag))
             cv.tag_bind(button_tag, "<Button-1>", lambda _e, r=r: self.open_rate(r))
             cv.tag_bind(button_tag, "<Enter>", lambda _e: cv.configure(cursor="hand2"))
@@ -391,15 +399,15 @@ class Panel(CanvasUI):
 
         if r.kind == "keyboard" and r.polling_rate is not None:
             cv.create_text(x + S(20), y + S(153), anchor="w",
-                           text=f"2.4G 配置回报率  {r.polling_rate} Hz", fill=MUTED,
+                           text=f"{tr('2.4G 配置回报率')}  {r.polling_rate} Hz", fill=MUTED,
                            font=self.f_small, tags=(tag,))
             if r.wired_polling_rate is not None:
                 cv.create_text(x + S(20), y + S(177), anchor="w",
-                               text=f"有线配置回报率  {r.wired_polling_rate} Hz", fill=DIM,
+                               text=f"{tr('有线配置回报率')}  {r.wired_polling_rate} Hz", fill=DIM,
                                font=self.f_small, tags=(tag,))
         from device_settings import supports
         has_settings = supports(r.key)
-        settings_text = "设备设置 →"
+        settings_text = tr("设备设置 →")
         charge_width = W - S(40)
         if has_settings:
             charge_width -= self.f_small.measure(settings_text) + S(16)
@@ -499,20 +507,28 @@ class Panel(CanvasUI):
         S = self.S
         cv = self.cv = self.head
         cv.delete("all")
-        cv.create_text(x0, S(44), anchor="w", text=config.PANEL_TITLE, fill=TEXT,
+        cv.create_text(x0, S(44), anchor="w", text=tr("外设面板"), fill=TEXT,
                        font=self.f_title)
         if not self.state["scanned"]:
-            sub = "正在扫描设备…"
+            sub = tr("正在扫描设备…")
         else:
             n = len(self.readings)
-            sub = (f"{n} 台设备 · " if n else "") + f"{self.updated} 更新"
+            sub = ((tr("{n} 台设备 · ", n=n) if n else "")
+                   + tr("{when} 更新", when=self.updated))
             if not self.state["auto"]:
-                sub += " · 自动刷新已关闭"
+                sub += tr(" · 自动刷新已关闭")
         cv.create_text(x0, S(72), anchor="w", text=sub, fill=MUTED, font=self.f_sub)
         busy = self.state["busy"]
         self.button("refresh", x0 + full - S(124), S(30), 124, 38,
-                    "读取中…" if busy else "↻  立即刷新", BG, self.refresh,
+                    tr("读取中…") if busy else tr("↻  立即刷新"), BG, self.refresh,
                     primary=True, enabled=not busy)
+        self.button("language", x0 + full - S(230), S(30), 94, 38,
+                    "中文" if current_language() == "en" else "English",
+                    BG, self.change_language)
+        cv.create_text(x0 + full - S(183), S(77), text=tr("语言"), fill=MUTED, font=self.f_small)
+        if self.language_error:
+            cv.create_text(x0 + full - S(124), S(91), anchor="e",
+                           text=tr("无法保存语言设置"), fill=AMBER, font=self.f_small)
 
     def draw_body(self, x0, full, width, height):
         S = self.S
@@ -527,12 +543,12 @@ class Panel(CanvasUI):
                             image=self.rrect(full, S(CH), S(18), BG, BG, CARD_BORDER))
             mid = S(CH) / 2
             if self.state["scanned"]:
-                cv.create_text(x0 + full / 2, mid - S(12), text="没有检测到设备",
+                cv.create_text(x0 + full / 2, mid - S(12), text=tr("没有检测到设备"),
                                fill=TEXT, font=self.f_word)
                 cv.create_text(x0 + full / 2, mid + S(14), fill=DIM,
-                               text="插上 2.4G 接收器后会自动出现", font=self.f_small)
+                               text=tr("插上 2.4G 接收器后会自动出现"), font=self.f_small)
             else:
-                cv.create_text(x0 + full / 2, mid, text="正在扫描设备…",
+                cv.create_text(x0 + full / 2, mid, text=tr("正在扫描设备…"),
                                fill=MUTED, font=self.f_body)
         for i, r in enumerate(rs):
             self.card(i, x0 + (i % cols) * (cw + S(GAP)),
@@ -556,26 +572,26 @@ class Panel(CanvasUI):
         cv.create_image(x0, 0, anchor="nw",
                         image=self.rrect(full, sh, S(16), SURF, BG, SURF_BORDER))
         r1, r2 = S(32), S(84)
-        cv.create_text(x0 + S(20), r1, anchor="w", text="刷新间隔", fill=TEXT,
+        cv.create_text(x0 + S(20), r1, anchor="w", text=tr("刷新间隔"), fill=TEXT,
                        font=self.f_body)
         self.segmented(x0 + S(98), r1 - S(16),
-                       [(s, INTERVAL_SHORT[s]) for s, _ in config.INTERVALS],
+                       [(s, tr(INTERVAL_SHORT[s])) for s, _ in config.INTERVALS],
                        self.cfg["interval"], self.on_interval)
         tw = S(44)
         self.toggle("tg_auto", x0 + full - S(20) - tw, r1 - S(12), self.state["auto"],
                     self.on_auto)
-        cv.create_text(x0 + full - S(32) - tw, r1, anchor="e", text="自动刷新",
+        cv.create_text(x0 + full - S(32) - tw, r1, anchor="e", text=tr("自动刷新"),
                        fill=TEXT, font=self.f_body)
         cv.create_line(x0 + S(20), S(58), x0 + full - S(20), S(58), fill=SURF_BORDER)
         self.toggle("tg_boot", x0 + S(20), r2 - S(12), self.state["boot"], self.on_boot)
-        lab = "开机自启"
+        lab = tr("开机自启")
         cv.create_text(x0 + S(20) + tw + S(12), r2, anchor="w", text=lab, fill=TEXT,
                        font=self.f_body)
         cv.create_text(x0 + S(20) + tw + S(24) + self.f_body.measure(lab), r2,
-                       anchor="w", text="任务管理器「启动」可见", fill=DIM,
+                       anchor="w", text=tr("任务管理器「启动」可见"), fill=DIM,
                        font=self.f_small)
         self.button("tray", x0 + full - S(20) - S(108), r2 - S(17), 108, 34,
-                    "退出托盘" if self.state["tray"] else "启动托盘", SURF,
+                    tr("退出托盘") if self.state["tray"] else tr("启动托盘"), SURF,
                     self.on_tray)
         self.draw_pointer_speed(x0, full)
 
@@ -583,21 +599,22 @@ class Panel(CanvasUI):
         S, cv = self.S, self.foot
         right = x0 + full
         cv.create_line(x0 + S(20), S(110), right - S(20), S(110), fill=SURF_BORDER)
-        cv.create_text(x0 + S(20), S(135), anchor="w", text="Windows 指针速度",
+        cv.create_text(x0 + S(20), S(135), anchor="w", text=tr("Windows 指针速度"),
                        fill=TEXT, font=self.f_btn)
-        cv.create_text(x0 + S(20), S(157), anchor="w", text="影响所有鼠标",
+        cv.create_text(x0 + S(20), S(157), anchor="w", text=tr("影响所有鼠标"),
                        fill=MUTED, font=self.f_small)
         slider_x = x0 + S(178)
         field_x = right - S(224)
         self.speed_slider.place(x=slider_x, y=S(122), width=field_x - S(14) - slider_x,
                                 height=S(30))
-        cv.create_text(slider_x + S(10), S(159), anchor="w", text=self.speed_hint,
+        message, values = self.speed_hint
+        cv.create_text(slider_x + S(10), S(159), anchor="w", text=tr(message, **values),
                        fill=self.speed_color, font=self.f_small, tags=("pointer-speed-hint",))
         cv.create_image(field_x, S(124), anchor="nw", tags=("pointer-speed-field",))
         self.draw_pointer_field()
         self.speed_entry.place(x=field_x + S(9), y=S(129), width=S(45), height=S(24))
         cv.create_text(field_x + S(62), S(141), anchor="w", text="%", fill=MUTED, font=self.f_body)
-        self.button("apply-pointer-speed", right - S(128), S(124), 108, 34, "应用速度",
+        self.button("apply-pointer-speed", right - S(128), S(124), 108, 34, tr("应用速度"),
                     SURF, self.apply_pointer_speed, primary=True)
 
     def draw_pointer_field(self, _event=None):
@@ -683,7 +700,7 @@ class Panel(CanvasUI):
         self.save_job = None
         w, h = self.size
         self.cfg["window"] = [round(w / self.sc), round(h / self.sc)]
-        config.save(self.cfg)
+        config.save(self.cfg, "window")
 
     # ---- 事件 ----------------------------------------------------------
     def open_rate(self, reading):
@@ -726,7 +743,7 @@ class Panel(CanvasUI):
 
     def on_interval(self, v):
         self.cfg["interval"] = v
-        config.save(self.cfg)
+        config.save(self.cfg, "interval")
         self.reschedule()
         self.layout()
         self.refresh()
@@ -734,6 +751,25 @@ class Panel(CanvasUI):
     def on_auto(self, v):
         self.state["auto"] = v
         self.reschedule()
+        self.layout()
+
+    def change_language(self):
+        import tray
+        previous = current_language()
+        language = "zh-CN" if previous == "en" else "en"
+        self.cfg["language"] = language
+        self.language_error = not config.save(self.cfg, "language")
+        if self.language_error:
+            self.cfg["language"] = previous
+        else:
+            set_language(language)
+            self.root.title(tr("外设面板"))
+            for window in self.settings_windows.values():
+                if not window.closed:
+                    window.update_language()
+            if self.rate_window is not None and not self.rate_window.closed:
+                self.rate_window.update_language()
+            tray.reload_config()
         self.layout()
 
     def on_boot(self, v):

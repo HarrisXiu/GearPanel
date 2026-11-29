@@ -23,6 +23,7 @@ import core
 import paths
 from hidraw import GUID
 from drivers import Reading
+from i18n import LEGACY_TITLE, TITLES, device_name, diagnostic, set_language, tr
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -35,7 +36,7 @@ MUTEX_NAME = "Local\\BatteryMonitorTray_single_instance"
 WM_DESTROY, WM_CLOSE, WM_NULL, WM_TIMER = 0x0002, 0x0010, 0x0000, 0x0113
 WM_LBUTTONUP, WM_LBUTTONDBLCLK, WM_RBUTTONUP = 0x0202, 0x0203, 0x0205
 WM_APP = 0x8000
-MSG_TRAY, MSG_DONE = WM_APP + 1, WM_APP + 2
+MSG_TRAY, MSG_DONE, MSG_CONFIG = WM_APP + 1, WM_APP + 2, WM_APP + 3
 NIM_ADD, NIM_MODIFY, NIM_DELETE = 0, 1, 2
 NIF_MESSAGE, NIF_ICON, NIF_TIP = 1, 2, 4
 MF_STRING, MF_CHECKED, MF_SEPARATOR = 0, 8, 0x800
@@ -282,6 +283,12 @@ def quit_running() -> bool:
     return bool(h and user32.PostMessageW(h, WM_CLOSE, 0, 0))
 
 
+def reload_config() -> None:
+    h = _tray_hwnd()
+    if h:
+        user32.PostMessageW(h, MSG_CONFIG, 0, 0)
+
+
 def _spawn(args: list[str]) -> None:
     subprocess.Popen(paths.launch_cmd(args), cwd=paths.ROOT,
                      env=paths.spawn_env(), close_fds=True,
@@ -293,12 +300,13 @@ def start_detached() -> None:
 
 
 def open_panel() -> None:
-    h = user32.FindWindowW(None, config.PANEL_TITLE)
-    if h:
-        user32.ShowWindow(h, SW_RESTORE)
-        user32.SetForegroundWindow(h)
-    else:
-        _spawn([])
+    for title in (*TITLES.values(), LEGACY_TITLE):
+        h = user32.FindWindowW(None, title)
+        if h:
+            user32.ShowWindow(h, SW_RESTORE)
+            user32.SetForegroundWindow(h)
+            return
+    _spawn([])
 
 
 # --------------------------------------------------------------------------
@@ -308,6 +316,7 @@ class Tray:
     def __init__(self, debug: bool = False):
         self.debug = debug
         self.cfg = config.load()
+        set_language(self.cfg["language"])
         self.hwnd = None
         self.proc_ref = None
         self.busy = False
@@ -340,12 +349,14 @@ class Tray:
                             PALETTE[theme]["glyph"])
         nid = self._nid(uid)
         nid.hIcon = hicon
+        name = r.name if r.key in self.cfg["names"] else device_name(r.name)
+        separator = tr("：")
         if r.ok:
-            tip = (f"{r.name}：{r.level}%" + ("（充电中）" if r.charging else "")
-                   + ("（休眠，旧读数）" if r.stale else "")
+            tip = (f"{name}{separator}{r.level}%" + (tr("（充电中）") if r.charging else "")
+                   + (tr("（休眠，旧读数）") if r.stale else "")
                    + f"  {time.strftime('%H:%M', time.localtime(r.ts))}")
         else:
-            tip = f"{r.name}：{r.error or '未知'}"
+            tip = f"{name}{separator}{diagnostic(r.error) or tr('未知')}"
         if r.key != "__none__":
             tip += "\n" + r.charge_text
         if r.parameter_text:
@@ -377,8 +388,8 @@ class Tray:
                           key=lambda r: (order.get(r.kind, 9), r.key)
                           )[:MAX_ICONS] if res else []
         if not readings:
-            msg = "正在读取…" if res is None else "没有读到设备"
-            readings = [Reading(key="__none__", name="外设电量", brand="",
+            msg = tr("正在读取…") if res is None else tr("没有读到设备")
+            readings = [Reading(key="__none__", name=tr("外设面板"), brand="",
                                 error=msg)]
         keep = set()
         for r in readings:
@@ -415,24 +426,29 @@ class Tray:
             self.log(traceback.format_exc())
         user32.PostMessageW(hwnd, MSG_DONE, 0, 0)
 
-    def on_timer(self) -> None:
-        new = config.load()                   # 面板里改过间隔 / 隐藏设备，这里顺手同步
+    def load_config(self) -> None:
+        new = config.load()
         changed = new["interval"] != self.cfg["interval"]
         self.cfg = new
+        set_language(new["language"])
         if changed:
             self.apply_timer()
+
+    def on_timer(self) -> None:
+        self.load_config()
         self.refresh_now()
 
     # ---- 菜单 ----------------------------------------------------------
     def show_menu(self) -> None:
+        self.load_config()
         menu = user32.CreatePopupMenu()
-        user32.AppendMenuW(menu, MF_STRING, CMD_PANEL, "打开面板")
-        user32.AppendMenuW(menu, MF_STRING, CMD_REFRESH, "立即刷新")
+        user32.AppendMenuW(menu, MF_STRING, CMD_PANEL, tr("打开面板"))
+        user32.AppendMenuW(menu, MF_STRING, CMD_REFRESH, tr("立即刷新"))
         user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
         user32.AppendMenuW(menu, MF_STRING | (MF_CHECKED if
-                           config.autostart_enabled() else 0), CMD_BOOT, "开机自启")
+                           config.autostart_enabled() else 0), CMD_BOOT, tr("开机自启"))
         user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
-        user32.AppendMenuW(menu, MF_STRING, CMD_QUIT, "退出")
+        user32.AppendMenuW(menu, MF_STRING, CMD_QUIT, tr("退出"))
         pt = wintypes.POINT()
         user32.GetCursorPos(ctypes.byref(pt))
         user32.SetForegroundWindow(self.hwnd)          # 否则菜单点别处不会收起
@@ -451,6 +467,10 @@ class Tray:
 
     # ---- 窗口过程 ------------------------------------------------------
     def wnd_proc(self, hwnd, msg, wparam, lparam):
+        if msg == MSG_CONFIG:
+            self.load_config()
+            self.update_icons()
+            return 0
         if msg == MSG_TRAY:
             ev = int(lparam) & 0xFFFF
             if ev == WM_RBUTTONUP:

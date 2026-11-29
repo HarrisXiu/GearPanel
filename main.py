@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""外设电量监视器 —— Cherry 键盘 / 罗技 · VGN · ATK · 雷柏 鼠标（可扩展）
+"""GearPanel / 外设面板 —— Cherry 键盘 / 罗技 · VGN · ATK · 雷柏 鼠标（可扩展）
 
     python main.py                  打开面板（默认）
     python main.py --tray           托盘常驻（每台设备一个电量数字图标）
@@ -17,6 +17,7 @@ import os
 import sys
 import threading
 import time
+from i18n import device_name, diagnostic, set_language, tr
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -62,22 +63,23 @@ def cmd_once(as_json: bool = False) -> int:
                          indent=2))
         return 0
     for r in res.readings:
-        tag = "" if r.verified else "（未实测）"
+        label = f"[{tr(r.brand)}] {device_name(r.name)}"
+        tag = "" if r.verified else tr("（未实测）")
         if r.ok:
-            chg = "，充电中" if r.charging else ""
-            print(f"[{r.brand}] {r.name}: {r.level}%{chg}  {tag}")
-            print(f"      {r.source}" + (f" · {r.note}" if r.note else ""))
+            chg = tr("，充电中") if r.charging else ""
+            print(f"{label}: {r.level}%{chg}  {tag}")
+            print(f"      {diagnostic(r.source)}" + (f" · {diagnostic(r.note)}" if r.note else ""))
         else:
-            print(f"[{r.brand}] {r.name}: 读取失败 —— {r.error} {tag}")
+            print(f"{label}: {tr('读取失败')} — {diagnostic(r.error)} {tag}")
         if r.parameter_text:
-            print(f"      {r.parameter_text}" + ("（旧读数）" if r.stale else ""))
+            print(f"      {r.parameter_text}" + (tr("（旧读数）") if r.stale else ""))
             if r.mouse_error:
-                print(f"      {r.mouse_error}")
+                print(f"      {diagnostic(r.mouse_error)}")
         if r.settings_error:
-            print(f"      {r.settings_error}")
+            print(f"      {diagnostic(r.settings_error)}")
         print(f"      {r.charge_text}")
     for e in res.errors:
-        print("注意：", e)
+        print(tr("注意："), diagnostic(e))
     return 0 if any(r.ok for r in res.readings) else 1
 
 
@@ -90,7 +92,7 @@ def cmd_list() -> int:
         if i.vid_pid != last:
             last = i.vid_pid
             print(f"\n{i.vid_pid}  {i.manufacturer} {i.product}")
-        flag = "  [系统独占]" if i.reserved else ""
+        flag = tr("  [系统独占]") if i.reserved else ""
         ids = ""
         try:
             with hidraw.HidDevice(i, write=False) as d:
@@ -110,10 +112,10 @@ def cmd_sniff(target: str, seconds: float) -> int:
     ifaces = [i for i in hidraw.enumerate_interfaces()
               if i.vid == vid and i.pid == pid and i.input_len and not i.reserved]
     if not ifaces:
-        print("没找到可监听的接口（用 --list 确认 VID:PID）")
+        print(tr("没找到可监听的接口（用 --list 确认 VID:PID）"))
         return 1
-    print(f"监听 {target} 的 {len(ifaces)} 个接口 {seconds:.0f} 秒…"
-          "（这时去操作设备 / 打开厂商软件）")
+    print(tr("监听 {target} 的 {count} 个接口 {seconds:.0f} 秒…（这时去操作设备 / 打开厂商软件）",
+             target=target, count=len(ifaces), seconds=seconds))
     lock, t0 = threading.Lock(), time.monotonic()
     stop = threading.Event()
 
@@ -122,7 +124,7 @@ def cmd_sniff(target: str, seconds: float) -> int:
         try:
             dev = hidraw.HidDevice(iface, write=False)
         except hidraw.HidError as e:
-            print(f"打不开 {iface.usage_page:04X}: {e}")
+            print(tr("打不开 {usage:04X}: {error}", usage=iface.usage_page, error=diagnostic(str(e))))
             return
         with dev:
             while not stop.is_set():
@@ -148,18 +150,20 @@ def cmd_sniff(target: str, seconds: float) -> int:
 
 
 def main() -> int:
+    import config
     _setup_streams()
     _utf8()
-    ap = argparse.ArgumentParser(description="外设电量监视器")
-    ap.add_argument("--tray", action="store_true", help="托盘常驻")
-    ap.add_argument("--once", action="store_true", help="读一次就退出")
-    ap.add_argument("--json", action="store_true", help="--once 时输出 JSON")
-    ap.add_argument("--list", action="store_true", help="列出所有 HID 接口")
-    ap.add_argument("--sniff", metavar="VID:PID", help="监听某设备的上报报文")
-    ap.add_argument("--seconds", type=float, default=30, help="--sniff 时长")
-    ap.add_argument("--quit", action="store_true", help="让托盘退出")
-    ap.add_argument("--autostart", choices=["on", "off", "status"])
-    ap.add_argument("--debug", action="store_true", help="托盘前台输出调试信息")
+    set_language(config.load()["language"])
+    ap = argparse.ArgumentParser(description=tr("外设面板"))
+    ap.add_argument("--tray", action="store_true", help=tr("托盘常驻"))
+    ap.add_argument("--once", action="store_true", help=tr("读一次就退出"))
+    ap.add_argument("--json", action="store_true", help=tr("--once 时输出 JSON"))
+    ap.add_argument("--list", action="store_true", help=tr("列出所有 HID 接口"))
+    ap.add_argument("--sniff", metavar="VID:PID", help=tr("监听某设备的上报报文"))
+    ap.add_argument("--seconds", type=float, default=30, help=tr("--sniff 时长"))
+    ap.add_argument("--quit", action="store_true", help=tr("让托盘退出"))
+    ap.add_argument("--autostart", choices=["on", "off", "status"], help=tr("开机自启设置"))
+    ap.add_argument("--debug", action="store_true", help=tr("托盘前台输出调试信息"))
     a = ap.parse_args()
 
     if a.list:
@@ -169,17 +173,16 @@ def main() -> int:
     if a.once:
         return cmd_once(a.json)
     if a.autostart:
-        import config
         if a.autostart == "status":
-            print("开机自启：", "已启用" if config.autostart_enabled() else "未启用")
+            print(tr("开机自启") + tr("：") + tr("已启用" if config.autostart_enabled() else "未启用"))
         else:
             ok = config.set_autostart(a.autostart == "on")
-            print("已" + ("加入" if a.autostart == "on" else "取消") + "开机自启",
-                  "" if ok else "（失败）")
+            print(tr(("已加入开机自启" if a.autostart == "on" else "已取消开机自启")
+                     if ok else "无法更改开机自启"))
         return 0
     if a.quit:
         import tray
-        print("已通知托盘退出" if tray.quit_running() else "托盘没在运行")
+        print(tr("已通知托盘退出") if tray.quit_running() else tr("托盘没在运行"))
         return 0
     if a.tray:
         import tray

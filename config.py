@@ -6,18 +6,20 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-import sys
+import tempfile
 
+from device_io import named_lock
 from paths import ROOT, launch_cmd
+from i18n import TITLES
 
 CONFIG_PATH = os.path.join(ROOT, "config.json")
-PANEL_TITLE = "外设电量"
 
 DEFAULTS = {
     "interval": 60,        # 刷新间隔（秒）
     "hidden": [],          # 不显示的设备 key，如 ["046D:C54D#1"]
     "names": {},           # 自定义显示名 {key: 名字}
     "window": [],          # 面板窗口大小 [宽, 高]（逻辑像素），拖动边框后自动记住
+    "language": "zh-CN",
 }
 INTERVALS = [(30, "30 秒"), (60, "1 分钟"), (120, "2 分钟"), (300, "5 分钟"),
              (600, "10 分钟"), (1800, "30 分钟")]
@@ -33,16 +35,33 @@ def load() -> dict:
                 cfg[k] = data[k]
     except Exception:
         pass
+    if cfg["language"] not in TITLES:
+        cfg["language"] = DEFAULTS["language"]
     return cfg
 
 
-def save(cfg: dict) -> None:
+def save(cfg: dict, *fields: str) -> bool:
+    tmp = None
     try:
-        with open(CONFIG_PATH, "w", encoding="utf-8") as f:
-            json.dump({k: cfg.get(k, DEFAULTS[k]) for k in DEFAULTS}, f,
-                      ensure_ascii=False, indent=2)
+        with named_lock("Local\\GearPanel-Config"):
+            data = load()
+            for key in fields or DEFAULTS:
+                data[key] = cfg.get(key, DEFAULTS[key])
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", delete=False,
+                                             dir=os.path.dirname(CONFIG_PATH)) as f:
+                tmp = f.name
+                json.dump(data, f, ensure_ascii=False, indent=2)
+            os.replace(tmp, CONFIG_PATH)
+            tmp = None
+        return True
     except OSError:
-        pass
+        return False
+    finally:
+        if tmp is not None:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
 
 
 def visible(readings, cfg: dict):
@@ -74,7 +93,7 @@ def rgb_hex(rgb) -> str:
 
 
 # ---- 开机自启：启动文件夹里的快捷方式，任务管理器「启动」标签可见 ------------
-STARTUP_LNK = "外设电量.lnk"
+STARTUP_LNK = "外设电量.lnk"  # Keep the existing shortcut identity across upgrades.
 
 
 def startup_dir() -> str:
@@ -109,7 +128,7 @@ def set_autostart(on: bool) -> bool:
     ps = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut('%s');"
           "$s.TargetPath='%s';$s.Arguments='%s';"
           "$s.WorkingDirectory='%s';$s.WindowStyle=7;"
-          "$s.Description='外设电量托盘';$s.Save()"
+          "$s.Description='GearPanel';$s.Save()"
           % (q(lnk), q(cmd[0]), q(args), q(ROOT)))
     try:
         os.makedirs(startup_dir(), exist_ok=True)
