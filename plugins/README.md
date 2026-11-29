@@ -14,6 +14,7 @@
   - `read(ifaces)`：`ifaces` 是同一个 VID:PID 的全部 HID 接口（`hidraw.HidInterface`，有 `usage_page`、`usage`、`input_len`、`output_len`、`feature_len`、`product`……），返回 `Reading` 列表
   - `self.fail(ifaces, "原因", "显示名")`：读不到时返回一条带说明的失败读数
 - `Reading`：`key`（全局唯一）、`name`、`brand`、`kind`、`level`（0–100，读不到为 `None`）、`charging`、`source`、`note`、`verified`
+  - 鼠标可选字段：`dpi`（X）、`dpi_y`、`polling_rate`（配置 Hz）、`mouse_error`（参数读取失败原因）。不支持时保持 `None`，参数读取失败不应影响电量。
 - `hidraw.HidDevice(iface)`：`write()` 发 Output Report、`read(timeout_ms)` 读 Input Report、`exchange()` 发请求并等符合条件的回复、`get_feature()` / `set_feature()`、`report_ids()`
 
 设备读不到时返回失败读数即可，不要抛异常、不要长时间阻塞；程序会自动沿用这台设备上一次的读数。

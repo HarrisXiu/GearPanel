@@ -44,6 +44,7 @@ SM_CXSMICON, SW_RESTORE = 49, 9
 CMD_PANEL, CMD_REFRESH, CMD_BOOT, CMD_QUIT = 1, 2, 3, 4
 MAX_ICONS = 8
 RETRY_TIMER, RETRY_MS = 2, 10_000
+CHARGE_TIMER = 3
 
 WNDPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_void_p, ctypes.c_uint,
                              ctypes.c_size_t, ctypes.c_ssize_t)
@@ -345,6 +346,10 @@ class Tray:
                    + f"  {time.strftime('%H:%M', time.localtime(r.ts))}")
         else:
             tip = f"{r.name}：{r.error or '未知'}"
+        if r.key != "__none__":
+            tip += "\n" + r.charge_text
+        if r.parameter_text:
+            tip += "\n" + r.parameter_text
         nid.szTip = tip[:127]
         action = NIM_MODIFY if uid in self.hicons else NIM_ADD
         ok = shell32.Shell_NotifyIconW(action, ctypes.byref(nid))
@@ -464,7 +469,9 @@ class Tray:
                 user32.SetTimer(hwnd, RETRY_TIMER, RETRY_MS, None)
             return 0
         if msg == WM_TIMER:
-            if wparam == RETRY_TIMER:
+            if wparam == CHARGE_TIMER:
+                self.update_icons()  # 只更新显示，不额外查询设备
+            elif wparam == RETRY_TIMER:
                 user32.KillTimer(hwnd, RETRY_TIMER)
                 self.refresh_now()
             else:
@@ -476,6 +483,7 @@ class Tray:
             return 0
         if msg == WM_DESTROY:
             user32.KillTimer(hwnd, 1)
+            user32.KillTimer(hwnd, CHARGE_TIMER)
             user32.KillTimer(hwnd, RETRY_TIMER)
             self.remove_icons()
             user32.PostQuitMessage(0)             # 必须退出消息循环，否则留下僵尸进程
@@ -499,6 +507,7 @@ class Tray:
             return 1
         self.update_icons()                       # 先放"正在读取"占位图标
         self.apply_timer()
+        user32.SetTimer(self.hwnd, CHARGE_TIMER, 60_000, None)
         self.refresh_now()
         msg = MSG()
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:

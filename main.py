@@ -69,6 +69,13 @@ def cmd_once(as_json: bool = False) -> int:
             print(f"      {r.source}" + (f" · {r.note}" if r.note else ""))
         else:
             print(f"[{r.brand}] {r.name}: 读取失败 —— {r.error} {tag}")
+        if r.parameter_text:
+            print(f"      {r.parameter_text}" + ("（旧读数）" if r.stale else ""))
+            if r.mouse_error:
+                print(f"      {r.mouse_error}")
+        if r.settings_error:
+            print(f"      {r.settings_error}")
+        print(f"      {r.charge_text}")
     for e in res.errors:
         print("注意：", e)
     return 0 if any(r.ok for r in res.readings) else 1

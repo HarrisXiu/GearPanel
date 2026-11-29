@@ -17,7 +17,7 @@ from __future__ import annotations
 import itertools
 from typing import Optional
 
-from hidraw import HidDevice, pad
+from hidraw import HidDevice, HidError, pad
 from . import Driver, Reading, register
 
 REPORT_LONG, LONG_LEN = 0x11, 20
@@ -25,6 +25,34 @@ _sw_ids = itertools.cycle(range(1, 16))   # 每个请求换一个 SW ID（0 留�
 FEAT_NAME, FEAT_UNIFIED, FEAT_STATUS, FEAT_VOLTAGE = 0x0005, 0x1004, 0x1000, 0x1001
 CANDIDATE_INDICES = [1, 2, 3, 4, 5, 6, 0, 0xFF]
 HID_PAGES = (0xFF00, 0xFF43)
+
+
+def _mouse_settings(dev, idx, reading):
+    """只读 HID++：2201 fn2 当前 DPI，8060 fn1 / 8061 fn2 当前报告间隔。
+
+    协议来源：libratbag src/hidpp20.c 与 Solaar settings_templates.py。
+    不切换板载/主机模式，不调用任何设置函数。
+    """
+    try:
+        fi = _feature_index(dev, idx, 0x2201)
+        if fi:
+            rep = _hpp(dev, idx, fi, 2, b"\x00")
+            if rep and len(rep) >= 9 and rep[4] == 0:
+                reading.dpi = int.from_bytes(rep[5:7], "big") or int.from_bytes(rep[7:9], "big") or None
+                reading.dpi_y = reading.dpi
+        fi = _feature_index(dev, idx, 0x8061)
+        if fi:
+            rep = _hpp(dev, idx, fi, 2)
+            if rep and rep[4] <= 6:
+                reading.polling_rate = 125 << rep[4]
+        if reading.polling_rate is None:
+            fi = _feature_index(dev, idx, 0x8060)
+            if fi:
+                rep = _hpp(dev, idx, fi, 1)
+                if rep and 1 <= rep[4] <= 8:
+                    reading.polling_rate = round(1000 / rep[4])
+    except HidError as exc:
+        reading.mouse_error = f"鼠标参数读取失败：{exc}"
 
 # 毫伏 → 百分比（锂电池放电曲线的近似，Solaar 也用这类表）
 VOLTAGE_CURVE = [(4186, 100), (4067, 90), (3989, 80), (3922, 70), (3859, 60),
@@ -147,6 +175,8 @@ class LogitechDriver(Driver):
                 name=name or ifaces[0].product or "罗技设备",
                 brand=self.brand, kind=kind, level=max(0, min(100, pct)),
                 charging=charging, source=source, note=note))
+            if kind == "mouse":
+                _mouse_settings(dev, idx, out[-1])
             _known.setdefault(dev.iface.path, []).append(idx)
         return out
 

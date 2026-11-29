@@ -11,7 +11,7 @@
 
 from __future__ import annotations
 
-from hidraw import HidDevice, pad
+from hidraw import HidDevice, HidError, pad
 from . import Driver, Reading, register
 
 REPORT_ID = 0x04
@@ -41,14 +41,22 @@ class CherryDriver(Driver):
                      if i.usage_page == 0xFF1C and i.output_len == FRAME_LEN)
         model = (iface.product or "").replace("Dongle", "").strip()
         name = f"Cherry {model} 键盘" if model else "Cherry 键盘"
+        r = Reading(key=self.key_of(ifaces), name=name, brand=self.brand,
+                    kind=self.kind, source="Cherry 私有协议 (FF1C, 命令 0x1A)")
         with HidDevice(iface) as dev:
             reply = dev.exchange(
                 build_frame(CMD_BATTERY, ARG_BATTERY),
                 accept=lambda r: len(r) > 8 and r[0] == REPORT_ID
                 and r[3] == CMD_BATTERY,
                 timeout=0.5, retries=3)
-        r = Reading(key=self.key_of(ifaces), name=name, brand=self.brand,
-                    kind=self.kind, source="Cherry 私有协议 (FF1C, 命令 0x1A)")
+            if iface.vid == 0x046A and iface.pid == 0x01DB and reply is not None:
+                from settings_cherry import read
+                try:
+                    settings = read(dev, r.key)
+                    r.polling_rate = settings.polling_rate
+                    r.wired_polling_rate = settings.wired_rate
+                except (ValueError, HidError) as exc:
+                    r.settings_error = str(exc)
         if reply is None:
             r.error = "dongle 没有回复（键盘可能关机或没连上）"
         elif reply[8] > 100:

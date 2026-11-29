@@ -118,6 +118,9 @@ def _vt_read(ifaces, ev, name: str, wireless: bool) -> Reading:
         r.error = f"电量字节异常：0x{rep[8]:02X}"
     else:
         r.level, r.charging = rep[8], rep[7] != 1
+        # RAPOO HUB 的用户数据解析 Tb()：小端 X/Y，含 Report ID 后为 [3:7]。
+        r.dpi = int.from_bytes(rep[3:5], "little") or None
+        r.dpi_y = int.from_bytes(rep[5:7], "little") or None
         r.stale = time.time() - when > IDLE_S
         if r.stale:
             r.error = "鼠标静止中，没有新的上报"
@@ -139,7 +142,17 @@ class RapooDriver(Driver):
         ev = next((x for x in ifaces if x.usage_page == 0xFF00 and x.usage == 0x02
                    and x.input_len == 19), None)
         if ev is not None:
-            return [_vt_read(ifaces, ev, name, wireless)]
+            r = _vt_read(ifaces, ev, name, wireless)
+            if i.pid in VERIFIED_PIDS:
+                # 与电量推送独立：配置查询失败仍保留电量和推送中的 DPI。
+                from device_settings import read_settings
+                try:
+                    settings = read_settings(r.key)
+                    r.dpi, r.dpi_y = settings.dpi_stages[settings.current_stage]
+                    r.polling_rate = settings.polling_rate
+                except (OSError, ValueError) as exc:
+                    r.mouse_error = str(exc)
+            return [r]
         got = standard_battery(ifaces)
         if got is None:
             r = self.fail(ifaces, "这款雷柏设备的协议还没收录（不是 VT 系列方案）", name)

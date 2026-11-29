@@ -7,5 +7,10 @@ dist/
 
 # 本机配置 / 缓存
 config.json
+charge-history.json
+.charge-*
+.work-tmp/
 __pycache__/
 *.pyc
+research/
+settings-backups/

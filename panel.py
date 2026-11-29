@@ -14,26 +14,23 @@ import aa
 import config
 import core
 import paths
+import pointer_speed
+from canvas_ui import (CanvasUI, BG, CARD, CARD_BORDER, CARD_BORDER_HI, SURF,
+                       SURF_BORDER, TRACK, BTN, BTN_HI, TEXT, MUTED, DIM, AMBER,
+                       ACCENT, ACCENT_HI, ACCENT_OFF, UI)
 
-BG = "#0c0e12"
-CARD, CARD_BORDER, CARD_BORDER_HI = "#171b22", "#232933", "#3b4d72"
-SURF, SURF_BORDER = "#13161c", "#20252e"
-TRACK, BTN, BTN_HI = "#262c37", "#232934", "#2d3441"
-TEXT, MUTED, DIM, AMBER = "#eef1f6", "#8d96a7", "#5f6879", "#f2a65a"
-ACCENT, ACCENT_HI, ACCENT_OFF = "#5b8cff", "#7099ff", "#2a3754"
-UI = "Microsoft YaHei UI"
 KIND_LABEL = {"keyboard": "键盘", "mouse": "鼠标", "headset": "耳机", "other": "设备"}
 KIND_ORDER = {"keyboard": 0, "mouse": 1, "headset": 2, "other": 3}
 INTERVAL_SHORT = {30: "30 秒", 60: "1 分", 120: "2 分", 300: "5 分", 600: "10 分",
                   1800: "30 分"}
 
 # 版面（逻辑像素，实际会乘 DPI 缩放）
-PAD, GAP, CW, CH = 28, 16, 372, 150
+PAD, GAP, CW, CH = 28, 16, 372, 226
 FW = CW * 2 + GAP                              # 默认内容区宽度（两列）
 MIN_CW = 300                                   # 卡片最窄宽度：再窄就换成少一列
 MAX_COLS = 3
 MIN_FW = 592                                   # 内容区最窄宽度（设置栏一行要放得下）
-SETTINGS_H = 112
+SETTINGS_H = 180
 RING, RING_LW, BADGE = 96, 10, 46
 
 
@@ -99,7 +96,7 @@ FOOT_H = SETTINGS_H + PAD - 4                  # 底栏高度（设置区 + 下�
 THUMB, THUMB_HI = "#323946", "#4a5466"
 
 
-class Panel:
+class Panel(CanvasUI):
     """窗口分三块画布：顶栏（固定）/ 卡片区（可滚动）/ 设置栏（贴底）。
     拖动窗口边框时按新宽度重排：列数 1~3 自动切换，卡片跟着变宽变窄。"""
 
@@ -141,9 +138,14 @@ class Panel:
         _dark_titlebar(self.root)
 
         self.cfg = config.load()
+        self.init_pointer_speed()
         self.state = {"busy": False, "auto": True, "boot": config.autostart_enabled(),
                       "tray": False, "scanned": False}
         self.readings: list = []
+        self.rate_window = None
+        self.rate_key = None
+        self.settings_windows = {}
+        self.root.protocol("WM_DELETE_WINDOW", self.close)
         self.updated = ""
         self.cache: dict = {}
         self.used: set = set()
@@ -161,59 +163,10 @@ class Panel:
         self.timer = None
         self.retry_job = None
         self.results: "queue.Queue" = queue.Queue()
-
-    # ---- 小工具 --------------------------------------------------------
-    def S(self, n) -> int:
-        return int(round(n * self.sc))
-
-    def img(self, key, make):
-        self.used.add(key)
-        if key not in self.cache:
-            self.cache[key] = aa.photo(self.tk, self.root, make())
-        return self.cache[key]
-
-    def rrect(self, w, h, r, fill, bg, border=None):
-        return self.img(("rr", w, h, r, fill, bg, border),
-                        lambda: aa.rrect_rows(w, h, r, fill, bg, border))
-
-    def hover(self, tag, item=None, normal=None, hot=None, cursor="hand2"):
-        cv = self.cv
-
-        def enter(_e):
-            if hot is not None:
-                cv.itemconfigure(item, image=hot)
-            cv.configure(cursor=cursor)
-
-        def leave(_e):
-            if hot is not None:
-                cv.itemconfigure(item, image=normal)
-            cv.configure(cursor="")
-        cv.tag_bind(tag, "<Enter>", enter)
-        cv.tag_bind(tag, "<Leave>", leave)
-
-    def click(self, tag, fn):
-        self.cv.tag_bind(tag, "<Button-1>", lambda _e: fn())
+        self.charge_minute = None
+        self.charge_widths = {}
 
     # ---- 控件 ----------------------------------------------------------
-    def button(self, tag, x, y, w, h, text, bg, fn, primary=False, enabled=True):
-        S, cv = self.S, self.cv
-        W, H = S(w), S(h)
-        if primary:
-            base, hot = (ACCENT, ACCENT_HI) if enabled else (ACCENT_OFF, ACCENT_OFF)
-        else:
-            base, hot = BTN, BTN_HI
-        n = self.rrect(W, H, S(10), base, bg)
-        hh = self.rrect(W, H, S(10), hot, bg)
-        item = cv.create_image(x, y, anchor="nw", image=n, tags=(tag,))
-        fg = "#ffffff" if primary and enabled else TEXT if enabled else MUTED
-        cv.create_text(x + W / 2, y + H / 2, text=text, fill=fg,
-                       font=self.f_btn if primary else self.f_body, tags=(tag,))
-        if enabled:
-            self.hover(tag, item, n, hh)
-            self.click(tag, fn)
-        else:
-            cv.tag_unbind(tag, "<Button-1>")
-            self.hover(tag, cursor="")
 
     def toggle(self, tag, x, y, value, fn):
         S, cv = self.S, self.cv
@@ -257,17 +210,109 @@ class Panel:
             self.click(tag, lambda v=val: fn(v))
         return W
 
-    def pill(self, x, y, text, color, tags):
-        S = self.S
-        w, h = self.f_small.measure(text) + S(18), S(22)
-        fill = aa.mix(color, CARD, .16)
-        self.cv.create_image(x, y, anchor="w", tags=tags,
-                             image=self.rrect(w, h, h / 2, fill, CARD))
-        self.cv.create_text(x + w / 2, y, text=text, fill=color, font=self.f_small,
-                            tags=tags)
-        return x + w + S(8)
+    def init_pointer_speed(self):
+        tk = self.tk
+        self.speed_hint = f"{pointer_speed.MIN_PERCENT}%–{pointer_speed.MAX_PERCENT}% · 每档 {pointer_speed.STEP_PERCENT}%"
+        self.speed_color = MUTED
+        try:
+            percent = pointer_speed.get_percent()
+        except OSError:
+            percent = pointer_speed.DEFAULT_PERCENT
+            self.speed_hint, self.speed_color = "无法读取当前指针速度", AMBER
+        self.speed_value = tk.StringVar(master=self.foot, value=str(percent))
+        self.speed_level = percent
+        self.speed_slider = tk.Canvas(self.foot, bg=SURF, borderwidth=0,
+                                      highlightthickness=0, cursor="hand2", takefocus=True)
+        self.speed_slider.bind("<Button-1>", self.drag_pointer_slider)
+        self.speed_slider.bind("<B1-Motion>", self.drag_pointer_slider)
+        for event in ("<Configure>", "<FocusIn>", "<FocusOut>"):
+            self.speed_slider.bind(event, self.draw_pointer_slider)
+        for key, step in (("Left", -1), ("Down", -1), ("Right", 1), ("Up", 1)):
+            self.speed_slider.bind(f"<{key}>", lambda _e, step=step: self.set_pointer_draft(
+                self.speed_level + step * pointer_speed.STEP_PERCENT))
+        self.speed_slider.bind("<Home>", lambda _e: self.set_pointer_draft(pointer_speed.MIN_PERCENT))
+        self.speed_slider.bind("<End>", lambda _e: self.set_pointer_draft(pointer_speed.MAX_PERCENT))
+        self.speed_entry = tk.Entry(
+            self.foot, textvariable=self.speed_value, justify="right", font=self.f_btn,
+            bg=BTN, fg=TEXT, insertbackground=TEXT, selectbackground=ACCENT,
+            relief="flat", bd=0, highlightthickness=0,
+        )
+        self.speed_value.trace_add("write", self.sync_pointer_slider)
+        self.speed_entry.bind("<FocusIn>", self.draw_pointer_field)
+        self.speed_entry.bind("<FocusOut>", self.draw_pointer_field)
+        for widget in (self.speed_slider, self.speed_entry):
+            widget.bind("<Return>", self.apply_pointer_speed)
+            widget.bind("<KP_Enter>", self.apply_pointer_speed)
+
+    def draw_pointer_slider(self, _event=None):
+        S, cv = self.S, self.speed_slider
+        cv.delete("all")
+        left, right = S(13), cv.winfo_width() - S(13)
+        if right <= left:
+            return
+        middle = cv.winfo_height() / 2
+        minimum, maximum = pointer_speed.MIN_PERCENT, pointer_speed.MAX_PERCENT
+        thumb = left + (right - left) * (self.speed_level - minimum) / (maximum - minimum)
+        cv.create_line(left, middle, right, middle, width=S(6), capstyle="round", fill=TRACK)
+        cv.create_line(left, middle, thumb, middle, width=S(6), capstyle="round", fill=ACCENT)
+        if cv.focus_get() is cv:
+            halo = S(12)
+            cv.create_oval(thumb - halo, middle - halo, thumb + halo, middle + halo,
+                           fill=ACCENT_OFF, outline="")
+        radius = S(8)
+        cv.create_oval(thumb - radius, middle - radius, thumb + radius, middle + radius,
+                       fill=TEXT, outline=ACCENT, width=S(2))
+
+    def drag_pointer_slider(self, event):
+        self.speed_slider.focus_set()
+        inset = self.S(13)
+        track_width = max(1, self.speed_slider.winfo_width() - 2 * inset)
+        minimum, maximum = pointer_speed.MIN_PERCENT, pointer_speed.MAX_PERCENT
+        step = pointer_speed.STEP_PERCENT
+        index = round((event.x - inset) * ((maximum - minimum) // step) / track_width)
+        return self.set_pointer_draft(minimum + index * step)
+
+    def set_pointer_draft(self, percent):
+        percent = max(pointer_speed.MIN_PERCENT, min(pointer_speed.MAX_PERCENT, percent))
+        self.speed_value.set(str(percent))
+        return "break"
+
+    def sync_pointer_slider(self, *_args):
+        try:
+            percent = pointer_speed.parse_percent(self.speed_value.get())
+        except ValueError:
+            return
+        if self.speed_level != percent:
+            self.speed_level = percent
+            self.draw_pointer_slider()
+
+    def apply_pointer_speed(self, _event=None):
+        try:
+            percent = pointer_speed.parse_percent(self.speed_value.get())
+            pointer_speed.set_percent(percent)
+        except ValueError:
+            self.speed_hint = f"请输入 {pointer_speed.MIN_PERCENT}–{pointer_speed.MAX_PERCENT} 之间、{pointer_speed.STEP_PERCENT} 的倍数"
+            self.speed_color = AMBER
+        except OSError:
+            self.speed_hint, self.speed_color = "Windows 未能保存指针速度，请重试", AMBER
+        else:
+            self.speed_value.set(str(percent))
+            self.speed_hint, self.speed_color = f"已应用 {percent}%", ACCENT
+        self.foot.itemconfigure("pointer-speed-hint", text=self.speed_hint, fill=self.speed_color)
+        return "break"
+
 
     # ---- 卡片 ----------------------------------------------------------
+    def charge_label(self, r, width):
+        text = r.charge_text
+        if self.f_small.measure(text) > width:
+            text = text.replace("距上次充电结束 ", "充电后 ")
+        if self.f_small.measure(text) <= width:
+            return text
+        while text and self.f_small.measure(text + "…") > width:
+            text = text[:-1]
+        return text + "…"
+
     def card(self, i, x, y, W, r):
         S, cv = self.S, self.cv
         H = S(CH)
@@ -313,8 +358,6 @@ class Panel:
             lx = self.pill(lx, ly, "⚡ 充电中", level_hex(100), (tag,))
         if r.stale:
             lx = self.pill(lx, ly, "休眠中", AMBER, (tag,))
-        if not r.verified:
-            lx = self.pill(lx, ly, "未实测", AMBER, (tag,))
         # 底部一行
         when = time.strftime("%H:%M", time.localtime(r.ts))
         if r.stale:
@@ -323,8 +366,54 @@ class Panel:
             foot, fc = r.error or "读取失败", AMBER
         else:
             foot, fc = f"{when} 读取", DIM
+            if r.note.startswith("设备原始电量"):
+                foot = f"{when} 读取 · 原始电量"
+            elif r.note.startswith("官方电压曲线"):
+                foot = f"{when} 读取 · 电压估算"
         cv.create_text(x + S(20), y + S(127), anchor="w", text=foot, fill=fc,
                        font=self.f_small, width=W - ring_d - S(56), tags=(tag,))
+
+        if r.kind == "mouse":
+            dpi = str(r.dpi) if r.dpi is not None else "未读取 / 暂不支持"
+            if r.dpi_y is not None and r.dpi_y != r.dpi:
+                dpi += f" × {r.dpi_y}"
+            cv.create_text(x + S(20), y + S(153), anchor="w",
+                           text=f"DPI  {dpi}", fill=MUTED, font=self.f_small, tags=(tag,))
+            rate = f"{r.polling_rate} Hz" if r.polling_rate else "未读取"
+            cv.create_text(x + S(20), y + S(177), anchor="w",
+                           text=f"配置回报率  {rate}", fill=DIM, font=self.f_small, tags=(tag,))
+            button_tag = f"rate-test-{i}"
+            cv.create_text(x + W - S(20), y + S(177), anchor="e", text="回报率测试 →",
+                           fill=ACCENT_HI, font=self.f_small, tags=(tag, button_tag))
+            cv.tag_bind(button_tag, "<Button-1>", lambda _e, r=r: self.open_rate(r))
+            cv.tag_bind(button_tag, "<Enter>", lambda _e: cv.configure(cursor="hand2"))
+            cv.tag_bind(button_tag, "<Leave>", lambda _e: cv.configure(cursor=""))
+
+        if r.kind == "keyboard" and r.polling_rate is not None:
+            cv.create_text(x + S(20), y + S(153), anchor="w",
+                           text=f"2.4G 配置回报率  {r.polling_rate} Hz", fill=MUTED,
+                           font=self.f_small, tags=(tag,))
+            if r.wired_polling_rate is not None:
+                cv.create_text(x + S(20), y + S(177), anchor="w",
+                               text=f"有线配置回报率  {r.wired_polling_rate} Hz", fill=DIM,
+                               font=self.f_small, tags=(tag,))
+        from device_settings import supports
+        has_settings = supports(r.key)
+        settings_text = "设备设置 →"
+        charge_width = W - S(40)
+        if has_settings:
+            charge_width -= self.f_small.measure(settings_text) + S(16)
+        self.charge_widths[i] = charge_width
+        cv.create_text(x + S(20), y + S(207), anchor="w",
+                       text=self.charge_label(r, charge_width),
+                       fill=DIM, font=self.f_small, tags=(tag, f"charge-clock-{i}"))
+        if has_settings:
+            settings_tag = f"settings-{i}"
+            cv.create_text(x + W - S(20), y + S(207), anchor="e", text=settings_text,
+                           fill=ACCENT_HI, font=self.f_small, tags=(tag, settings_tag))
+            cv.tag_bind(settings_tag, "<Button-1>", lambda _e, r=r: self.open_settings(r))
+            cv.tag_bind(settings_tag, "<Enter>", lambda _e: cv.configure(cursor="hand2"))
+            cv.tag_bind(settings_tag, "<Leave>", lambda _e: cv.configure(cursor=""))
 
         # 环形电量表（动画在 animate() 里推进）
         raster = self.cache.get(("raster", ring_d))
@@ -430,6 +519,7 @@ class Panel:
         cv = self.cv = self.body
         first = cv.yview()[0] if self.overflow else 0.0   # 重排后保持滚动位置
         cv.delete("all")
+        self.charge_widths.clear()
         rs = self.readings
         cols, cw = self.grid(full, len(rs))
         if not rs:
@@ -487,6 +577,34 @@ class Panel:
         self.button("tray", x0 + full - S(20) - S(108), r2 - S(17), 108, 34,
                     "退出托盘" if self.state["tray"] else "启动托盘", SURF,
                     self.on_tray)
+        self.draw_pointer_speed(x0, full)
+
+    def draw_pointer_speed(self, x0, full):
+        S, cv = self.S, self.foot
+        right = x0 + full
+        cv.create_line(x0 + S(20), S(110), right - S(20), S(110), fill=SURF_BORDER)
+        cv.create_text(x0 + S(20), S(135), anchor="w", text="Windows 指针速度",
+                       fill=TEXT, font=self.f_btn)
+        cv.create_text(x0 + S(20), S(157), anchor="w", text="影响所有鼠标",
+                       fill=MUTED, font=self.f_small)
+        slider_x = x0 + S(178)
+        field_x = right - S(224)
+        self.speed_slider.place(x=slider_x, y=S(122), width=field_x - S(14) - slider_x,
+                                height=S(30))
+        cv.create_text(slider_x + S(10), S(159), anchor="w", text=self.speed_hint,
+                       fill=self.speed_color, font=self.f_small, tags=("pointer-speed-hint",))
+        cv.create_image(field_x, S(124), anchor="nw", tags=("pointer-speed-field",))
+        self.draw_pointer_field()
+        self.speed_entry.place(x=field_x + S(9), y=S(129), width=S(45), height=S(24))
+        cv.create_text(field_x + S(62), S(141), anchor="w", text="%", fill=MUTED, font=self.f_body)
+        self.button("apply-pointer-speed", right - S(128), S(124), 108, 34, "应用速度",
+                    SURF, self.apply_pointer_speed, primary=True)
+
+    def draw_pointer_field(self, _event=None):
+        S = self.S
+        border = ACCENT if self.speed_entry.focus_get() is self.speed_entry else SURF_BORDER
+        self.foot.itemconfigure("pointer-speed-field", image=self.rrect(S(84), S(34), S(10),
+                                                                        BTN, SURF, border))
 
     # ---- 滚动 ----------------------------------------------------------
     def draw_thumb(self, hot=False):
@@ -518,7 +636,7 @@ class Panel:
         self.draw_thumb(True)
 
     def on_wheel(self, e):
-        if self.overflow:
+        if e.widget.winfo_toplevel() == self.root and self.overflow:
             self.body.yview_scroll(int(-e.delta / 120) * 2, "units")
             self.draw_thumb()
 
@@ -568,6 +686,44 @@ class Panel:
         config.save(self.cfg)
 
     # ---- 事件 ----------------------------------------------------------
+    def open_rate(self, reading):
+        from rate_window import RateWindow
+        window = self.rate_window
+        if window is not None and not window.closed:
+            if self.rate_key == reading.key:
+                window.win.deiconify()
+                window.win.lift()
+                window.win.focus_force()
+                return
+            window.close()
+        self.rate_key = reading.key
+        self.rate_window = RateWindow(self.root, reading)
+
+    def close(self):
+        for window in self.settings_windows.values():
+            if not window.close():
+                window.win.lift()
+                return
+        if self.rate_window is not None:
+            self.rate_window.close()
+        self.root.destroy()
+
+    def open_settings(self, reading):
+        from settings_window import SettingsWindow
+        window = self.settings_windows.get(reading.key)
+        if window is not None and not window.closed:
+            window.win.deiconify()
+            window.win.lift()
+            window.win.focus_force()
+            return
+        self.settings_windows[reading.key] = SettingsWindow(self.root, reading, self.settings_applied)
+
+    def settings_applied(self):
+        if self.state["busy"]:
+            self.root.after(200, self.settings_applied)
+        else:
+            self.refresh()
+
     def on_interval(self, v):
         self.cfg["interval"] = v
         config.save(self.cfg)
@@ -650,6 +806,12 @@ class Panel:
         except Exception:
             traceback.print_exc()
             self.state["busy"] = False
+        minute = int(time.time() // 60)
+        if minute != self.charge_minute:
+            self.charge_minute = minute
+            for i, r in enumerate(self.readings):
+                width = self.charge_widths.get(i, self.S(MIN_CW - 40))
+                self.body.itemconfigure(f"charge-clock-{i}", text=self.charge_label(r, width))
         self.root.after(150, self.pump)
 
     def start(self) -> None:

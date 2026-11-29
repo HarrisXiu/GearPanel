@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 
 import drivers
 import hidraw
+import charge_history
+from device_io import device_lock
 from drivers import Reading
 
 
@@ -32,6 +34,15 @@ def _remember(r: Reading) -> Reading:
         r.level, r.charging, r.ts = old.level, old.charging, old.ts
         r.name, r.kind, r.stale = old.name, old.kind, True
         r.source = old.source
+        r.battery_raw, r.battery_mv = old.battery_raw, old.battery_mv
+        r.note = old.note
+        # 只在整次读取失败时沿用参数，并和电量一起明确标为旧读数。
+        if r.dpi is None:
+            r.dpi, r.dpi_y = old.dpi, old.dpi_y
+        if r.polling_rate is None:
+            r.polling_rate = old.polling_rate
+        if r.wired_polling_rate is None:
+            r.wired_polling_rate = old.wired_polling_rate
     return r
 
 
@@ -59,11 +70,15 @@ def scan() -> ScanResult:
             except Exception:
                 continue
             try:
-                res.readings.extend(_remember(r) for r in d.read(ifaces))
+                with device_lock(ifaces[0].vid, ifaces[0].pid):
+                    res.readings.extend(_remember(r) for r in d.read(ifaces))
             except Exception as e:
                 if getattr(d, "debug", False):
                     traceback.print_exc()
                 res.readings.append(_remember(d.fail(ifaces, f"读取出错：{e}")))
             break
 
+    history_error = charge_history.update(res.readings)
+    if history_error:
+        res.errors.append(history_error)
     return res
