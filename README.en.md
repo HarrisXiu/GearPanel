@@ -20,9 +20,13 @@ Click **English** in the top bar to switch from Chinese, or **中文** to switch
 | ATK F1 V2 Ultimate | 1–8 DPI stages, active stage, separate X/Y DPI and polling rate |
 | Rapoo VT3S Air Max | 1–7 DPI stages, active stage, separate X/Y DPI and polling rate |
 | VGN Y2 Master | 1–8 DPI stages, active stage, separate X/Y DPI and polling rate for the active onboard profile |
+| Logitech PRO X 2 (LIGHTSPEED) | Five fixed onboard DPI stages, active stage, separate X/Y DPI and wireless polling rate |
 | Cherry MX 8.3 TKL Wireless | Wired and 2.4 GHz polling rates, lighting effect, brightness, speed and color |
+| VGN Wired Magnetic Keyboards | Wired polling rate, sleep timer, lighting switch, effect, brightness, speed, direction and color |
 
-The three mouse models were tested over 2.4 GHz. Wired configuration for Rapoo VT3S Air Max and VGN Y2 Master is implemented and awaits hardware testing. Eligible Logitech HID++ mice support read-only DPI and rate queries. See the [compatibility details](README.md#已支持的设备) and [validation results](VALIDATION.md).
+Logitech PRO X 2 settings require On-Board Memory Mode and a LIGHTSPEED receiver (`046D:C54D`). If the mouse is in host mode, enable On-Board Memory Mode in G HUB, then select **Reload** in GearPanel. Hardware testing confirmed an active DPI stage of 1200 × 1250 and a wireless polling rate of 500 Hz, followed by restoring the original profile. Other compatible Logitech HID++ mice can show their active DPI and polling rate on their device cards.
+
+ATK F1 V2 Ultimate, Rapoo VT3S Air Max and VGN Y2 Master were tested over 2.4 GHz. VGN Flash Extreme (`1CA6:0103`) was tested over USB. Wired configuration for Rapoo VT3S Air Max, VGN Y2 Master and the other listed VGN magnetic keyboards (`1CA6:0104`, `1CA6:0105`, `391D:2002`) awaits hardware testing. See the [compatibility details](README.md#已支持的设备) and [validation results](VALIDATION.md).
 
 ## Command line
 
@@ -37,7 +41,7 @@ The three mouse models were tested over 2.4 GHz. Wired configuration for Rapoo V
 
 The JSON field names and raw driver data are independent of the display language. User preferences, charge history and device-setting backups are stored beside the executable.
 
-To upgrade from BatteryMonitor, close its panel and tray, then place `GearPanel.exe` in the same folder. If startup at login was enabled, toggle it off and on in GearPanel to update the shortcut. Your existing settings and plugins can stay in place.
+To upgrade, close the panel and exit the tray, then replace `GearPanel.exe` in your existing folder. Keep your settings, charge history, device backups and plugins in place. If you are upgrading from BatteryMonitor, re-enable **Start at login** in GearPanel to update the shortcut.
 
 ## Run or build from source
 

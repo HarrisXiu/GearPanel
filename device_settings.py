@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 import json
 from pathlib import Path
+from typing import Optional
 import uuid
 
 from device_io import device_lock
@@ -23,29 +24,48 @@ class DeviceSettings:
     dpi_stages: list[tuple[int, int]] = field(default_factory=list)
     current_stage: int = 0
     wired_rate: int = 0
+    wired_only: bool = False
     light_mode: int = 3
+    light_modes: dict[int, str] = field(default_factory=dict)
+    light_on: Optional[bool] = None
     brightness: int = 0
     speed: int = 0
+    light_direction: Optional[int] = None
     color: str = "#FFFFFF"
     colorful: bool = False
+    sleep_minutes: Optional[int] = None
+    sleep_options: tuple[int, ...] = ()
     profile: int = 0
     raw: dict = field(default_factory=dict, repr=False)
     max_dpi_stages: int = 8
     dpi_hint: str = "10–42000 DPI · 步长随区间为 10 / 50 / 100"
     polling_rates: tuple[int, ...] = (125, 250, 500, 1000, 2000, 4000, 8000)
+    fixed_dpi_stages: bool = False
 
 
-SUPPORTED = {"373B:11D9", "046A:01DB", "24AE:14A2", "24AE:46A2", "3554:FB52", "3554:FB53"}
+LOGITECH_KEYS = {f"046D:C54D#{slot}" for slot in range(1, 7)}
+
+SUPPORTED = {
+    "373B:11D9", "046A:01DB", "24AE:14A2", "24AE:46A2",
+    "3554:FB52", "3554:FB53", "1CA6:0103", "1CA6:0104", "1CA6:0105", "391D:2002",
+}
 
 
 def supports(key):
-    return key.upper() in SUPPORTED
+    key = key.upper()
+    return key in SUPPORTED or key in LOGITECH_KEYS
 
 
 def _handler(key):
+    if key in LOGITECH_KEYS:
+        import settings_logitech
+        return settings_logitech
     if key in {"3554:FB52", "3554:FB53"}:
         import settings_vgn
         return settings_vgn
+    if key in {"1CA6:0103", "1CA6:0104", "1CA6:0105", "391D:2002"}:
+        import settings_vgn_kbd
+        return settings_vgn_kbd
     if key in {"24AE:14A2", "24AE:46A2"}:
         import settings_rapoo
         return settings_rapoo
@@ -58,8 +78,13 @@ def _handler(key):
     raise SettingsError("该设备暂不支持调节设置")
 
 
+def _device_ids(key):
+    vid, pid = key.partition("#")[0].split(":")
+    return int(vid, 16), int(pid, 16)
+
+
 def _interface(key, handler):
-    vid, pid = (int(part, 16) for part in key.split(":"))
+    vid, pid = _device_ids(key)
     found = [i for i in enumerate_interfaces()
              if (i.vid, i.pid, i.usage_page, i.output_len) ==
              (vid, pid, handler.USAGE_PAGE, handler.REPORT_LEN)]
@@ -73,7 +98,7 @@ def _interface(key, handler):
 def read_settings(key):
     key = key.upper()
     handler = _handler(key)
-    vid, pid = (int(part, 16) for part in key.split(":"))
+    vid, pid = _device_ids(key)
     with device_lock(vid, pid), _open_device(key, handler) as dev:
         return handler.read(dev, key)
 
@@ -86,7 +111,8 @@ def backup(settings):
     folder = Path(ROOT) / "settings-backups"
     folder.mkdir(exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    path = folder / f"{settings.key.replace(':', '-')}-{stamp}-{uuid.uuid4().hex[:8]}.json"
+    key = settings.key.replace(":", "-").replace("#", "-slot")
+    path = folder / f"{key}-{stamp}-{uuid.uuid4().hex[:8]}.json"
     data = dict(version=1, key=settings.key, name=settings.name,
                 raw={k: v.hex() for k, v in settings.raw.items()})
     with path.open("x", encoding="utf-8") as stream:
@@ -101,7 +127,7 @@ def apply_settings(key, values, expected):
         raise SettingsError("请先读取当前设备设置")
     # 编码与取值验证先完成；非法输入不会发出任何设备写入。
     handler.plan(expected, values)
-    vid, pid = (int(part, 16) for part in key.split(":"))
+    vid, pid = _device_ids(key)
     with device_lock(vid, pid), _open_device(key, handler) as dev:
         before = handler.read(dev, key)
         if before.raw != expected.raw:

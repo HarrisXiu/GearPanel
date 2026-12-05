@@ -310,6 +310,8 @@ class Panel(CanvasUI):
 
     # ---- 卡片 ----------------------------------------------------------
     def charge_label(self, r, width):
+        if r.wired:
+            return tr("有线直连")
         text = r.charge_text
         if self.f_small.measure(text) > width:
             prefix = tr("距上次充电结束 {elapsed}", elapsed="")
@@ -331,7 +333,7 @@ class Panel(CanvasUI):
         self.hover(tag, bgi, n, hot, cursor="")
 
         ok = r.ok
-        col = level_hex(r.level) if ok else MUTED
+        col = (ACCENT_HI if ok else MUTED) if r.wired else (level_hex(r.level) if ok else MUTED)
         # 设备徽章
         D = S(BADGE)
         badge = self.img(("badge", r.kind, col, D), lambda: aa.shape_rows(
@@ -356,20 +358,31 @@ class Panel(CanvasUI):
 
         # 状态词 + 标签
         lx, ly = x + S(20), y + S(98)
-        if ok:
-            word = (tr("电量充足") if r.level >= 60 else tr("电量中等") if r.level >= 30
-                    else tr("电量偏低"))
-            cv.create_text(lx, ly, anchor="w", text=word, fill=col, font=self.f_word,
-                           tags=(tag,))
-            lx += self.f_word.measure(word) + S(12)
-        if r.charging:
-            lx = self.pill(lx, ly, tr("⚡ 充电中"), level_hex(100), (tag,))
-        if r.stale:
-            lx = self.pill(lx, ly, tr("休眠中"), AMBER, (tag,))
+        if r.wired:
+            if ok:
+                word = tr("有线连接")
+                cv.create_text(lx, ly, anchor="w", text=word, fill=col, font=self.f_word,
+                               tags=(tag,))
+                lx += self.f_word.measure(word) + S(12)
+            if r.stale:
+                lx = self.pill(lx, ly, tr("未响应"), AMBER, (tag,))
+        else:
+            if ok:
+                word = (tr("电量充足") if r.level >= 60 else tr("电量中等") if r.level >= 30
+                        else tr("电量偏低"))
+                cv.create_text(lx, ly, anchor="w", text=word, fill=col, font=self.f_word,
+                               tags=(tag,))
+                lx += self.f_word.measure(word) + S(12)
+            if r.charging:
+                lx = self.pill(lx, ly, tr("⚡ 充电中"), level_hex(100), (tag,))
+            if r.stale:
+                lx = self.pill(lx, ly, tr("休眠中"), AMBER, (tag,))
         # 底部一行
         when = time.strftime("%H:%M", time.localtime(r.ts))
         if r.stale:
-            foot, fc = tr("显示 {when} 的读数，动一下设备即可刷新", when=when), DIM
+            foot = (tr("显示 {when} 的读数，请检查设备连接", when=when) if r.wired
+                    else tr("显示 {when} 的读数，动一下设备即可刷新", when=when))
+            fc = DIM
         elif not ok:
             foot, fc = diagnostic(r.error) or tr("读取失败"), AMBER
         else:
@@ -397,7 +410,18 @@ class Panel(CanvasUI):
             cv.tag_bind(button_tag, "<Enter>", lambda _e: cv.configure(cursor="hand2"))
             cv.tag_bind(button_tag, "<Leave>", lambda _e: cv.configure(cursor=""))
 
-        if r.kind == "keyboard" and r.polling_rate is not None:
+        if r.kind == "keyboard" and r.wired:
+            if r.polling_rate is not None:
+                cv.create_text(x + S(20), y + S(153), anchor="w",
+                               text=f"{tr('配置回报率')}  {r.polling_rate} Hz", fill=MUTED,
+                               font=self.f_small, tags=(tag,))
+            if r.sleep_minutes is not None:
+                sleep = (tr("永不休眠") if r.sleep_minutes == 0
+                         else tr("{minutes} 分钟", minutes=r.sleep_minutes))
+                cv.create_text(x + S(20), y + S(177), anchor="w",
+                               text=f"{tr('睡眠时间')}  {sleep}", fill=DIM,
+                               font=self.f_small, tags=(tag,))
+        elif r.kind == "keyboard" and r.polling_rate is not None:
             cv.create_text(x + S(20), y + S(153), anchor="w",
                            text=f"{tr('2.4G 配置回报率')}  {r.polling_rate} Hz", fill=MUTED,
                            font=self.f_small, tags=(tag,))
@@ -406,7 +430,7 @@ class Panel(CanvasUI):
                                text=f"{tr('有线配置回报率')}  {r.wired_polling_rate} Hz", fill=DIM,
                                font=self.f_small, tags=(tag,))
         from device_settings import supports
-        has_settings = supports(r.key)
+        has_settings = supports(r.key) and (r.brand != "罗技" or r.kind == "mouse")
         settings_text = tr("设备设置 →")
         charge_width = W - S(40)
         if has_settings:
@@ -423,19 +447,26 @@ class Panel(CanvasUI):
             cv.tag_bind(settings_tag, "<Enter>", lambda _e: cv.configure(cursor="hand2"))
             cv.tag_bind(settings_tag, "<Leave>", lambda _e: cv.configure(cursor=""))
 
-        # 环形电量表（动画在 animate() 里推进）
+        # 环形电量表 / 有线标识环
         raster = self.cache.get(("raster", ring_d))
         if raster is None:
             raster = self.cache[("raster", ring_d)] = aa.Ring(ring_d, S(RING_LW), TRACK, CARD)
+        rx, ry = x + W - S(22) - ring_d, y + (H - ring_d) / 2
+        cx, cy = rx + ring_d / 2, ry + ring_d / 2
+        if r.wired:
+            wired_ring = self.img(("wired-ring", ring_d, ok, col),
+                                  lambda: raster.rows(1.0 if ok else 0.0, col))
+            cv.create_image(rx, ry, anchor="nw", image=wired_ring, tags=(tag,))
+            cv.create_text(cx, cy, text="USB" if ok else "--",
+                           fill=TEXT if ok else MUTED, font=self.f_num3, tags=(tag,))
+            return
         ent = self.rings.get(r.key)
         if ent is None:
             ent = self.rings[r.key] = {
                 "img": aa.photo(self.tk, self.root, raster.rows(0, col)), "cur": 0.0}
         ent.update(target=float(r.level) if ok else 0.0, col=col, raster=raster, ok=ok,
                    dirty=True, cv=cv)
-        rx, ry = x + W - S(22) - ring_d, y + (H - ring_d) / 2
         cv.create_image(rx, ry, anchor="nw", image=ent["img"], tags=(tag,))
-        cx, cy = rx + ring_d / 2, ry + ring_d / 2
         label = str(r.level) if ok else "--"
         fnum = self.f_num3 if len(label) >= 3 else self.f_num
         nw, pw = fnum.measure(label), self.f_pct.measure("%") if ok else 0

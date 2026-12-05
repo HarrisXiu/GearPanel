@@ -1,5 +1,21 @@
 # 鼠标参数与回报率测试验证
 
+## 罗技 PRO X 2 LIGHTSPEED（2026-12-05）
+
+- 本机 `046D:C54D#1` 成功读取 PRO X 2 型号、活动板载配置、五档 DPI 和 1000 Hz。硬件报告回报率选项为 125–8000 Hz。扩展 DPI 查询使用 HID++ `0x2202`，分别读取 X 和 Y。
+- 设置写入以 [libratbag HID++ 扇区传输](https://github.com/libratbag/libratbag/blob/master/src/hidpp20.c) 和 [Solaar 板载格式 7 实现](https://github.com/pwr-Solaar/Solaar/pull/3345) 为依据。活动板载配置的扇区先校验 CRC，再保留其它原始字段。写入后校验整个扇区和实际生效的 DPI、档位和回报率。
+- 真机验证：先备份活动板载配置，再把第 2 档设为 1200 × 1250 DPI 并切到该档，无线回报率设为 500 Hz。验证了整个扇区和当前生效的 DPI、档位及回报率。读取 `0x8061` 时须指定 LIGHTSPEED（`0x01`），零值会读取 USB 回报率。最后恢复第 1 档 800 DPI、1000 Hz，原配置逐字节一致。
+- 模拟测试覆盖写入、无线回报率选择和读回、重新加载失败后的恢复、只切档时无扇区写入、非法取值和主机模式拒绝写入。
+
+## VGN 有线磁轴键盘设置（2026-11-29）
+
+- 依据 VGN HUB 公开驱动（`index-zyg6Py1A.js`、`vendor-sparklink-C3yUOiTm.js`）实现 Sparklink V2 协议（`0xFFB0:0x0001`，65 字节，Report ID `0x00`），新增 `drivers/vgn_keyboard.py` 与 `settings_vgn_kbd.py`。
+- 实测设备：`1CA6:0103`（VGN Flash Extreme，固件 `2.0.0.2`），只匹配应用模式（拒绝 `runModeVersion != 0` 与 Bootloader `1CA6:0534`），且只读写设备信息/特征、当前配置档、支持回报率列表、回报率、睡眠时间、灯光基础配置与调色板。
+- 5 次连续 `--once` 与 `--once --json` 读取均返回 `wired: true`、`verified: true`、`4000 Hz`、睡眠 `10 分钟`、固件 `2.0.0.2`。
+- 真机写前备份后完成写入与读回验证：将灯效改为潮起潮落（1）、亮度 2、速度 3、正向（0）、`#3366FF`、多彩开启与睡眠 5 分钟；随后测试关闭灯光（`light_on=False`，保留灯效/亮度/颜色）及回报率切换至 `1000 Hz`；最后恢复全部原始配置（4000 Hz、10 分钟、开启、常亮 20、亮度 4、速度 2、反向 1、`#DE16D2`、多彩关闭），全部原始字段逐字节一致。
+- 同协议族未实测型号：`1CA6:0104`（VGN Neon He+）、`1CA6:0105`（VGN Neon75 Extreme）、`391D:2002`（VGN Neon68 Extreme+），在驱动中保持 `verified=False`。
+- 全套 90 项自动测试通过，覆盖协议编解码、BGRH 调色板保留、USB 重连恢复、安全拦截、事务回滚、有线状态显示、中英文切换及 21 项灯效可滚动菜单。
+
 ## VGN Y2 Master 设置（2026-11-29）
 
 - 依据 [VGN HUB 公开驱动](https://drive.vgnlab.com.cn/assets/index-zyg6Py1A.js) 的型号表和 `deviceMouse`，按鼠标版本和连接类型限制 DPI 与回报率。板载配置索引与原始设置一并校验，写入范围限于 DPI 档位、档数、当前档和回报率。
@@ -93,4 +109,4 @@ python -m compileall -q .
 打包验证：PyInstaller 构建成功（约 11.6 MB），确认 exe 包含 `canvas_ui`、`mouse_rate`、`rate_window`；
 实际执行 `外设电量.exe --once --json` 返回码为 0，新增字段完整，VGN 休眠提示和 Cherry 电量读取正常。
 
-罗技新增查询依据 [libratbag HID++ 实现](https://github.com/libratbag/libratbag/blob/master/src/hidpp20.c) 和 [Solaar 特性定义](https://github.com/pwr-Solaar/Solaar/blob/master/lib/logitech_receiver/settings_templates.py)；雷柏 DPI 字段依据 [官方 RAPOO HUB](https://hub.rapoo.cn/) 用户数据解析。这两家的新增字段仅完成协议和自动检查，没有在本机硬件验证。
+罗技查询依据 [libratbag HID++ 实现](https://github.com/libratbag/libratbag/blob/master/src/hidpp20.c)、[Solaar 特性定义](https://github.com/pwr-Solaar/Solaar/blob/master/lib/logitech_receiver/settings_templates.py) 和 [OpenMouse 的无线回报率选择](https://github.com/OpenMouse-Project/mouse-protocol/blob/main/src/drivers/logitech/hidpp.ts)。雷柏 DPI 字段依据 [官方 RAPOO HUB](https://hub.rapoo.cn/) 用户数据解析。真机结果见上方对应型号。

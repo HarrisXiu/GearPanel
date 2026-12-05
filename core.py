@@ -33,6 +33,7 @@ def _remember(r: Reading) -> Reading:
     if old is not None and time.time() - old.ts < STALE_MAX:
         r.level, r.charging, r.ts = old.level, old.charging, old.ts
         r.name, r.kind, r.stale = old.name, old.kind, True
+        r.wired = old.wired
         r.source = old.source
         r.battery_raw, r.battery_mv = old.battery_raw, old.battery_mv
         r.note = old.note
@@ -43,6 +44,8 @@ def _remember(r: Reading) -> Reading:
             r.polling_rate = old.polling_rate
         if r.wired_polling_rate is None:
             r.wired_polling_rate = old.wired_polling_rate
+        if r.sleep_minutes is None:
+            r.sleep_minutes = old.sleep_minutes
     return r
 
 

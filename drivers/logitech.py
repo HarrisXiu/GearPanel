@@ -25,10 +25,13 @@ _sw_ids = itertools.cycle(range(1, 16))   # 每个请求换一个 SW ID（0 留�
 FEAT_NAME, FEAT_UNIFIED, FEAT_STATUS, FEAT_VOLTAGE = 0x0005, 0x1004, 0x1000, 0x1001
 CANDIDATE_INDICES = [1, 2, 3, 4, 5, 6, 0, 0xFF]
 HID_PAGES = (0xFF00, 0xFF43)
+EXTENDED_DPI, EXTENDED_RATE, ONBOARD_PROFILES = 0x2202, 0x8061, 0x8100
+EXTENDED_RATES = (125, 250, 500, 1000, 2000, 4000, 8000)
+LIGHTSPEED_RATE = b"\x01"
 
 
 def _mouse_settings(dev, idx, reading):
-    """只读 HID++：2201 fn2 当前 DPI，8060 fn1 / 8061 fn2 当前报告间隔。
+    """只读 HID++：2201 / 2202 当前 DPI，8060 / 8061 当前报告间隔。
 
     协议来源：libratbag src/hidpp20.c 与 Solaar settings_templates.py。
     不切换板载/主机模式，不调用任何设置函数。
@@ -40,11 +43,18 @@ def _mouse_settings(dev, idx, reading):
             if rep and len(rep) >= 9 and rep[4] == 0:
                 reading.dpi = int.from_bytes(rep[5:7], "big") or int.from_bytes(rep[7:9], "big") or None
                 reading.dpi_y = reading.dpi
-        fi = _feature_index(dev, idx, 0x8061)
+        if reading.dpi is None:
+            fi = _feature_index(dev, idx, EXTENDED_DPI)
+            if fi:
+                rep = _hpp(dev, idx, fi, 5, b"\0")
+                if rep:
+                    reading.dpi, reading.dpi_y = _extended_dpi(rep[4:])
+        fi = _feature_index(dev, idx, EXTENDED_RATE)
         if fi:
-            rep = _hpp(dev, idx, fi, 2)
-            if rep and rep[4] <= 6:
-                reading.polling_rate = 125 << rep[4]
+            connection = LIGHTSPEED_RATE if reading.key.startswith("046D:C54D#") else b""
+            rep = _hpp(dev, idx, fi, 2, connection)
+            if rep and rep[4] < len(EXTENDED_RATES):
+                reading.polling_rate = EXTENDED_RATES[rep[4]]
         if reading.polling_rate is None:
             fi = _feature_index(dev, idx, 0x8060)
             if fi:
@@ -53,6 +63,14 @@ def _mouse_settings(dev, idx, reading):
                     reading.polling_rate = round(1000 / rep[4])
     except HidError as exc:
         reading.mouse_error = f"鼠标参数读取失败：{exc}"
+
+
+def _extended_dpi(payload):
+    if len(payload) < 9 or payload[0] != 0:
+        return None, None
+    x = int.from_bytes(payload[1:3], "big") or int.from_bytes(payload[3:5], "big")
+    y = int.from_bytes(payload[5:7], "big") or int.from_bytes(payload[7:9], "big")
+    return x or None, y or x or None
 
 # 毫伏 → 百分比（锂电池放电曲线的近似，Solaar 也用这类表）
 VOLTAGE_CURVE = [(4186, 100), (4067, 90), (3989, 80), (3922, 70), (3859, 60),
@@ -67,7 +85,7 @@ _last_key: dict[str, str] = {}
 
 
 def _hpp(dev: HidDevice, idx: int, feat: int, fn: int, params: bytes = b"",
-         timeout: Optional[float] = None) -> Optional[bytes]:
+         timeout: Optional[float] = None, *, retries: Optional[int] = None) -> Optional[bytes]:
     """发一次 HID++ 2.0 请求；返回回复，错误帧 / 超时返回 None。
 
     超时取 dev.hpp_timeout：扫描空槽位用短的（0.15 秒），已知设备 / 刚唤醒的设备用长的并重试，
@@ -83,7 +101,9 @@ def _hpp(dev: HidDevice, idx: int, feat: int, fn: int, params: bytes = b"",
             return False
         return (r[2] == feat and r[3] == sw) or \
                (r[2] == 0xFF and r[3] == feat and r[4] == sw)   # 错误帧
-    r = dev.exchange(req, mine, timeout=timeout, retries=2 if timeout > 0.2 else 1)
+    if retries is None:
+        retries = 2 if timeout > 0.2 else 1
+    r = dev.exchange(req, mine, timeout=timeout, retries=retries)
     return None if r is None or r[2] == 0xFF else r
 
 

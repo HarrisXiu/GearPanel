@@ -105,10 +105,20 @@ class QueryTests(unittest.TestCase):
 
     def test_logitech_extended_rate_is_exponent(self):
         r = Reading("046D:1234", "test", "罗技", kind="mouse")
-        with patch("drivers.logitech._feature_index", side_effect=[0, 8]), \
+        with patch("drivers.logitech._feature_index", side_effect=[0, 0, 8]), \
              patch("drivers.logitech._hpp", return_value=bytes([17, 1, 8, 0x21, 6])):
             _mouse_settings(None, 1, r)
         self.assertEqual(r.polling_rate, 8000)
+
+    def test_logitech_extended_dpi_reports_independent_axes(self):
+        r = Reading("046D:C54D#1", "PRO X 2", "罗技", kind="mouse")
+        dpi = bytes.fromhex("11 01 09 51 00 04 b0 03 20 05 14 03 20 02")
+        with patch("drivers.logitech._feature_index", side_effect=[0, 9, 12]), \
+             patch("drivers.logitech._hpp", side_effect=[dpi, bytes([17, 1, 12, 0x21, 3])]) as hpp:
+            _mouse_settings(None, 1, r)
+        self.assertEqual((r.dpi, r.dpi_y, r.polling_rate), (1200, 1300, 1000))
+        hpp.assert_any_call(None, 1, 9, 5, b"\0")
+        hpp.assert_any_call(None, 1, 12, 2, b"\x01")
 
 
 class RateTests(unittest.TestCase):

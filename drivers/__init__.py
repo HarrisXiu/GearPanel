@@ -49,12 +49,16 @@ class Reading:
     battery_raw: Optional[int] = None  # 设备报文字段；电压估算时保留原值供核对
     battery_mv: Optional[int] = None
     wired_polling_rate: Optional[int] = None
+    wired: bool = False
+    sleep_minutes: Optional[int] = None
     settings_error: str = ""
     last_charge_end: Optional[float] = None  # 最近观测到充电结束的 Unix 时间
     charge_history_error: str = ""
 
     @property
     def charge_text(self) -> str:
+        if self.wired:
+            return ""
         if self.charge_history_error:
             return tr("充电记录不可用")
         if self.charging and self.ok and not self.stale:
@@ -71,6 +75,14 @@ class Reading:
 
     @property
     def parameter_text(self) -> str:
+        if self.kind == "keyboard" and self.wired:
+            parts = []
+            if self.polling_rate is not None:
+                parts.append(f"{tr('配置回报率')} {self.polling_rate} Hz")
+            if self.sleep_minutes is not None:
+                sleep = tr("永不休眠") if self.sleep_minutes == 0 else tr("{minutes} 分钟", minutes=self.sleep_minutes)
+                parts.append(f"{tr('睡眠时间')} {sleep}")
+            return " · ".join(parts)
         if self.kind == "keyboard" and self.polling_rate is not None:
             text = f"{tr('2.4G 配置回报率')} {self.polling_rate} Hz"
             if self.wired_polling_rate is not None:
@@ -90,7 +102,7 @@ class Reading:
 
     @property
     def ok(self) -> bool:
-        return self.level is not None
+        return (not self.error) if self.wired else (self.level is not None)
 
 
 # --------------------------------------------------------------------------
@@ -189,7 +201,7 @@ def load_all() -> list[Driver]:
         declarative.load(add_driver, load_errors)
     except Exception as e:
         load_errors.append(f"devices.json: {e}")
-    for name in ("cherry", "logitech", "atk", "vgn", "rapoo"):
+    for name in ("cherry", "logitech", "atk", "vgn", "vgn_keyboard", "rapoo"):
         try:
             _import_builtin(name, "builtin")
         except Exception as e:

@@ -1,5 +1,26 @@
 # 更新记录
 
+## [v1.2.0](https://github.com/HarrisXiu/GearPanel/releases/tag/v1.2.0) · 2026-12-05
+
+### 罗技鼠标
+
+- 罗技 PRO X 2 LIGHTSPEED 支持在板载内存模式下调整五档 DPI、独立 X/Y、当前档位和无线回报率。应用前备份，写入后核对板载数据和生效参数。
+- 兼容的 HID++ 鼠标可读取扩展 X/Y DPI。PRO X 2 的卡片和设置验证使用 LIGHTSPEED 通道读取无线回报率。
+- 真机验证第 2 档 1200 × 1250 DPI 和 500 Hz 生效，随后逐字节恢复设置，回到第 1 档 800 DPI、1000 Hz。
+
+### VGN 有线磁轴键盘
+
+- 新增 VGN Flash Extreme、Neon He+、Neon75 Extreme 和 Neon68 Extreme+ 的有线设置。可调整回报率、灯光休眠、灯效、亮度、速度、方向、颜色和多彩模式。
+- 设备卡片显示 USB 连接、回报率和睡眠时间。托盘在只有有线设备时保留一个设备图标。命令行与 JSON 显示有线状态及可用参数。
+- Flash Extreme 已实测回报率、灯光和睡眠设置写入与恢复。其他三个型号的支持基于同协议，待真机验证。
+
+### 界面与兼容性
+
+- 灯效和睡眠下拉菜单支持滚动、键盘导航及当前项定位。设置页按设备显示可用选项，并修正 Cherry MX 8.3 的回报率选项。
+- 继续使用统一的 `GearPanel.exe`、中英文切换和原目录配置。Windows 桌面环境下 96 项自动测试通过。[验证记录](VALIDATION.md)
+
+[查看自 v1.1.0 以来的代码变更](https://github.com/HarrisXiu/GearPanel/compare/v1.1.0...v1.2.0)
+
 ## [v1.1.0](https://github.com/HarrisXiu/GearPanel/releases/tag/v1.1.0) · 2026-11-29
 
 ### 更名与语言

@@ -1,9 +1,28 @@
 """设置页的圆角弹出菜单，与主面板共用 CanvasUI 和字体。"""
 import colorsys
+import ctypes
+from ctypes import wintypes
 
 import aa
 from canvas_ui import CanvasUI, BG, CARD, CARD_BORDER, SURF, TEXT, MUTED, ACCENT, BTN, UI
 from i18n import tr
+
+
+def _attach_owner(win, owner_win):
+    """将无标题栏弹出窗口挂到所属窗口上方，防止被 WindowChrome 所属弹窗盖住。"""
+    try:
+        user = ctypes.WinDLL("user32", use_last_error=True)
+        user.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+        user.GetAncestor.restype = wintypes.HWND
+        set_owner = user.SetWindowLongPtrW if ctypes.sizeof(ctypes.c_void_p) == 8 else user.SetWindowLongW
+        set_owner.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_void_p]
+        set_owner.restype = ctypes.c_void_p
+        hwnd = user.GetAncestor(win.winfo_id(), 2)
+        owner_hwnd = user.GetAncestor(owner_win.winfo_id(), 2)
+        if hwnd and owner_hwnd:
+            set_owner(hwnd, -8, owner_hwnd)
+    except (OSError, AttributeError):
+        pass
 
 
 class RoundedMenu(CanvasUI):
@@ -16,6 +35,7 @@ class RoundedMenu(CanvasUI):
         self.value = value
         self.selected = next((i for i, (key, _) in enumerate(self.choices) if key == value), 0)
         self.closed = False
+        self.scroll_drag = None
         self.root = self.win = tk.Toplevel(owner.win)
         self.win.overrideredirect(True)
         self.win.transient(owner.win)
@@ -26,55 +46,159 @@ class RoundedMenu(CanvasUI):
         except tk.TclError:
             transparent = BG
         x, y, width = bounds
-        height = self.S(12 + 36 * len(self.choices))
-        y = min(y, self.win.winfo_screenheight() - height - self.S(36))
-        self.win.geometry(f"{width}x{height}+{max(0, x)}+{max(0, y)}")
+        S = self.S
+        row_h = S(36)
+        self.row_h = row_h
+        self.content_h = max(row_h, row_h * len(self.choices))
+        max_h = max(row_h + S(12), min(self.win.winfo_screenheight() - S(80), S(360)))
+        height = min(self.content_h + S(12), max_h)
+        self.overflow = self.content_h + S(12) > height
+        y = max(S(16), min(y, self.win.winfo_screenheight() - height - S(36)))
+        self.win.geometry(f"{width}x{height}+{max(0, x)}+{y}")
         self.cv = tk.Canvas(self.win, bg=transparent, highlightthickness=0)
         self.cv.pack(fill="both", expand=True)
         self.width, self.height, self.transparent = width, height, transparent
+        self.frame_img = aa.photo(self.tk, self.root, aa.rrect_rows(
+            self.width, self.height, S(12), CARD, self.transparent, CARD_BORDER))
+        self.cv.create_image(0, 0, anchor="nw", image=self.frame_img)
+        list_w = max(S(40), self.width - S(12))
+        list_h = max(row_h, self.height - S(12))
+        self.list_cv = tk.Canvas(self.cv, bg=CARD, highlightthickness=0, borderwidth=0,
+                                 yscrollincrement=row_h)
+        self.cv.create_window(S(6), S(6), anchor="nw", window=self.list_cv,
+                              width=list_w, height=list_h)
+        self.list_w, self.list_h = list_w, list_h
+        self.item_w = self.list_w - (S(10) if self.overflow else 0)
+        self.bg_normal = aa.photo(self.tk, self.root, aa.rrect_rows(self.item_w, S(34), S(8), CARD, CARD))
+        self.bg_hot = aa.photo(self.tk, self.root, aa.rrect_rows(self.item_w, S(34), S(8), BTN, CARD))
+        self.row_bgs = []
         self.draw()
+        self.list_cv.bind("<Motion>", self.on_motion)
+        self.list_cv.bind("<Button-1>", self.on_press)
+        self.list_cv.bind("<B1-Motion>", self.on_drag)
+        self.list_cv.bind("<ButtonRelease-1>", lambda _e: setattr(self, "scroll_drag", None))
+        self.list_cv.bind("<MouseWheel>", self.on_wheel)
         self.win.bind("<Escape>", lambda _e: self.close())
         self.win.bind("<Up>", lambda _e: self.move(-1))
         self.win.bind("<Down>", lambda _e: self.move(1))
         self.win.bind("<Return>", lambda _e: self.choose(self.selected))
+        self.win.bind("<MouseWheel>", self.on_wheel)
         self.win.bind("<Button-1>", self.outside)
+        self.win.update_idletasks()
+        _attach_owner(self.win, owner.win)
+        self.win.lift(owner.win)
+        self.win.lift()
+        self.ensure_visible(self.selected)
         self.win.grab_set()
-        self.win.focus_set()
+        self.win.focus_force()
 
     def draw(self):
-        S, cv = self.S, self.cv
-        self.used.clear()
+        S, cv = self.S, self.list_cv
         cv.delete("all")
-        cv.create_image(0, 0, anchor="nw", image=self.rrect(
-            self.width, self.height, S(12), CARD, self.transparent, CARD_BORDER))
+        self.row_bgs = []
         for i, (_value, label) in enumerate(self.choices):
-            y, tag = S(6 + 36 * i), f"option-{i}"
-            selected = i == self.selected
-            cv.create_image(S(6), y, anchor="nw", tags=(tag,), image=self.rrect(
-                self.width - S(12), S(34), S(8), BTN if selected else CARD, CARD))
-            cv.create_text(S(18), y + S(17), anchor="w", text=label,
+            y, tag = i * self.row_h, f"option-{i}"
+            bg = self.bg_hot if i == self.selected else self.bg_normal
+            item = cv.create_image(0, y + S(1), anchor="nw", tags=(tag,), image=bg)
+            self.row_bgs.append(item)
+            cv.create_text(S(12), y + self.row_h / 2, anchor="w", text=label,
                            fill=TEXT, font=self.f_body, tags=(tag,))
             if self.choices[i][0] == self.value:
-                cv.create_text(self.width - S(20), y + S(17), anchor="e",
+                cv.create_text(self.item_w - S(12), y + self.row_h / 2, anchor="e",
                                text="✓", fill=ACCENT, font=self.f_btn, tags=(tag,))
-            self.click(tag, lambda index=i: self.choose(index))
-            cv.tag_bind(tag, "<Enter>", lambda _e, index=i: self.highlight(index))
-        self.cache = {key: val for key, val in self.cache.items() if key in self.used}
+        cv.configure(scrollregion=(0, 0, self.list_w, self.content_h))
+        self.draw_thumb()
 
-    def highlight(self, index):
-        if index != self.selected:
-            self.selected = index
-            self.draw()
+    def _index_at(self, y):
+        index = int(self.list_cv.canvasy(y) // self.row_h)
+        return index if 0 <= index < len(self.choices) else None
+
+    def on_motion(self, event):
+        if self.closed:
+            return
+        if self.overflow and event.x >= self.item_w:
+            self.list_cv.configure(cursor="hand2")
+            return
+        index = self._index_at(event.y)
+        if index is not None:
+            self.list_cv.configure(cursor="hand2")
+            self.highlight(index, scroll=False)
+        else:
+            self.list_cv.configure(cursor="")
+
+    def on_press(self, event):
+        if self.closed:
+            return "break"
+        if self.overflow and event.x >= self.item_w:
+            self.scroll_drag = (event.y, self.list_cv.yview()[0])
+            return "break"
+        index = self._index_at(event.y)
+        if index is not None:
+            self.choose(index)
+        return "break"
+
+    def on_drag(self, event):
+        if self.closed or not self.scroll_drag:
+            return
+        y0, first0 = self.scroll_drag
+        self.list_cv.yview_moveto(first0 + (event.y - y0) / max(1, self.list_h))
+        self.draw_thumb()
+
+    def draw_thumb(self):
+        S, cv = self.S, self.list_cv
+        cv.delete("menu-thumb")
+        if not self.overflow:
+            return
+        first, last = cv.yview()
+        top = cv.canvasy(0)
+        x = self.list_w - S(4)
+        cv.create_line(x, top + first * self.list_h + S(3),
+                       x, top + last * self.list_h - S(3),
+                       fill="#323946", width=S(4), capstyle="round", tags=("menu-thumb",))
+
+    def ensure_visible(self, index):
+        if not self.overflow:
+            return
+        y0 = index * self.row_h
+        y1 = y0 + self.row_h
+        top = self.list_cv.canvasy(0)
+        bot = top + self.list_h
+        if y0 < top:
+            self.list_cv.yview_moveto(y0 / max(1, self.content_h))
+        elif y1 > bot:
+            self.list_cv.yview_moveto((y1 - self.list_h) / max(1, self.content_h))
+        self.draw_thumb()
+
+    def on_wheel(self, event):
+        if self.closed:
+            return "break"
+        if self.overflow:
+            self.list_cv.yview_scroll(-int(event.delta / 120), "units")
+            self.draw_thumb()
+        return "break"
+
+    def highlight(self, index, scroll=True):
+        if index != self.selected and 0 <= index < len(self.row_bgs):
+            old, self.selected = self.selected, index
+            if 0 <= old < len(self.row_bgs):
+                self.list_cv.itemconfigure(self.row_bgs[old], image=self.bg_normal)
+            self.list_cv.itemconfigure(self.row_bgs[index], image=self.bg_hot)
+            if scroll:
+                self.ensure_visible(index)
 
     def move(self, delta):
-        self.highlight((self.selected + delta) % len(self.choices))
+        self.highlight((self.selected + delta) % len(self.choices), scroll=True)
 
     def choose(self, index):
+        if self.closed:
+            return
         value = self.choices[index][0]
         self.close()
         self.on_select(value)
 
     def outside(self, event):
+        if self.closed:
+            return
         if not (self.win.winfo_rootx() <= event.x_root < self.win.winfo_rootx() + self.width
                 and self.win.winfo_rooty() <= event.y_root < self.win.winfo_rooty() + self.height):
             self.close()

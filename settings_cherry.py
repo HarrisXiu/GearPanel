@@ -59,6 +59,7 @@ def read(dev, key):
         raise SettingsError("键盘灯效配置不在已适配范围内")
     return DeviceSettings(key, "Cherry MX 8.3 TKL Wireless", "keyboard", RATES[data[0x36]],
                           wired_rate=RATES[data[0x35]], light_mode=data[1],
+                          light_modes=LIGHT_MODES, polling_rates=tuple(reversed(RATES)),
                           brightness=data[2], speed=4 - data[3],
                           color="#" + data[6:9].hex().upper(), colorful=bool(data[5]),
                           profile=profile, raw={"profile": data})

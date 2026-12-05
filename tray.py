@@ -342,22 +342,24 @@ class Tray:
         return nid
 
     def _show(self, uid: int, r: Reading) -> None:
-        text = str(r.level) if r.ok else "--"
+        text = str(r.level) if (r.ok and not r.wired) else "--"
         theme = taskbar_theme()
-        hicon = render_icon(text, theme_rgb(r.level, theme), self.icon_size,
-                            r.kind if r.key != "__none__" else "",
-                            PALETTE[theme]["glyph"])
+        icon_kind = r.kind if (r.key != "__none__" or r.wired) else ""
+        hicon = render_icon(text, theme_rgb(None if r.wired else r.level, theme), self.icon_size,
+                            icon_kind, PALETTE[theme]["glyph"])
         nid = self._nid(uid)
         nid.hIcon = hicon
         name = r.name if r.key in self.cfg["names"] else device_name(r.name)
         separator = tr("：")
-        if r.ok:
+        if r.key == "__none__" and r.wired:
+            tip = f"{name}{separator}{tr('有线连接') if not r.error else diagnostic(r.error)}"
+        elif r.ok:
             tip = (f"{name}{separator}{r.level}%" + (tr("（充电中）") if r.charging else "")
                    + (tr("（休眠，旧读数）") if r.stale else "")
                    + f"  {time.strftime('%H:%M', time.localtime(r.ts))}")
         else:
             tip = f"{name}{separator}{diagnostic(r.error) or tr('未知')}"
-        if r.key != "__none__":
+        if r.key != "__none__" and r.charge_text:
             tip += "\n" + r.charge_text
         if r.parameter_text:
             tip += "\n" + r.parameter_text
@@ -384,10 +386,23 @@ class Tray:
     def update_icons(self) -> None:
         res = self.result
         order = {"keyboard": 0, "mouse": 1, "headset": 2}
-        readings = sorted(config.visible(res.readings, self.cfg),
-                          key=lambda r: (order.get(r.kind, 9), r.key)
-                          )[:MAX_ICONS] if res else []
-        if not readings:
+        visible = sorted(config.visible(res.readings, self.cfg),
+                         key=lambda r: (order.get(r.kind, 9), r.key)) if res else []
+        readings = [r for r in visible if not r.wired][:MAX_ICONS]
+        wired_readings = [r for r in visible if r.wired]
+        if not readings and wired_readings:
+            first = wired_readings[0]
+            readings = [Reading(
+                key="__none__",
+                name=first.name,
+                brand=first.brand,
+                kind=first.kind,
+                wired=True,
+                polling_rate=first.polling_rate,
+                sleep_minutes=first.sleep_minutes,
+                error="" if first.ok else first.error,
+            )]
+        elif not readings:
             msg = tr("正在读取…") if res is None else tr("没有读到设备")
             readings = [Reading(key="__none__", name=tr("外设面板"), brand="",
                                 error=msg)]

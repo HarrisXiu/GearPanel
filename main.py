@@ -65,7 +65,10 @@ def cmd_once(as_json: bool = False) -> int:
     for r in res.readings:
         label = f"[{tr(r.brand)}] {device_name(r.name)}"
         tag = "" if r.verified else tr("（未实测）")
-        if r.ok:
+        if r.ok and r.wired:
+            print(f"{label}: {tr('有线连接')}  {tag}")
+            print(f"      {diagnostic(r.source)}" + (f" · {diagnostic(r.note)}" if r.note else ""))
+        elif r.ok:
             chg = tr("，充电中") if r.charging else ""
             print(f"{label}: {r.level}%{chg}  {tag}")
             print(f"      {diagnostic(r.source)}" + (f" · {diagnostic(r.note)}" if r.note else ""))
@@ -77,7 +80,8 @@ def cmd_once(as_json: bool = False) -> int:
                 print(f"      {diagnostic(r.mouse_error)}")
         if r.settings_error:
             print(f"      {diagnostic(r.settings_error)}")
-        print(f"      {r.charge_text}")
+        if r.charge_text:
+            print(f"      {r.charge_text}")
     for e in res.errors:
         print(tr("注意："), diagnostic(e))
     return 0 if any(r.ok for r in res.readings) else 1
