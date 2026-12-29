@@ -141,11 +141,27 @@ class AtkSettingTests(unittest.TestCase):
 
 
 class CherrySettingTests(unittest.TestCase):
+    def test_mx83_rate_codes_match_cherry_utility(self):
+        rates = (125, 250, 500, 1000)
+        for field, offset in (("wired_rate", 0x35), ("polling_rate", 0x36)):
+            for code, hz in enumerate(rates):
+                with self.subTest(field=field, hz=hz):
+                    dev = CherryDevice()
+                    dev.memory[offset] = code
+                    current = cherry.read(dev, "046A:01DB")
+                    self.assertEqual(current.polling_rates, rates)
+                    self.assertEqual(getattr(current, field), hz)
+                    target = (code + 1) % len(rates)
+                    expected = dev.memory[:56]
+                    expected[offset] = target
+                    self.assertEqual(cherry.plan(current, {field: rates[target]}),
+                                     {0: bytes(expected)})
+
     def test_split_write_rate_lights_and_preserve_unrelated_bytes(self):
         dev = CherryDevice()
         before = cherry.read(dev, "046A:01DB")
-        self.assertEqual((before.wired_rate, before.polling_rate), (125, 500))
-        values = dict(wired_rate=500, polling_rate=250, light_mode=8,
+        self.assertEqual((before.wired_rate, before.polling_rate), (1000, 250))
+        values = dict(wired_rate=500, polling_rate=125, light_mode=8,
                       brightness=3, speed=2, color="#3366ff", colorful=True)
         changes = cherry.plan(before, values)
         cherry.write(dev, before, changes)

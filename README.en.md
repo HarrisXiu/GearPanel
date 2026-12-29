@@ -24,6 +24,8 @@ Click **English** in the top bar to switch from Chinese, or **中文** to switch
 | Cherry MX 8.3 TKL Wireless | Wired and 2.4 GHz polling rates, lighting effect, brightness, speed and color |
 | VGN Wired Magnetic Keyboards | Wired polling rate, sleep timer, lighting switch, effect, brightness, speed, direction and color |
 
+**CHERRY MX 8.3 TKL Wireless** (`046A:01DB`): Earlier versions of GearPanel swapped 125 and 1000 Hz, and 250 and 500 Hz, when reading or writing both wired and 2.4 GHz settings. Updating leaves the keyboard’s stored settings unchanged. If you used an earlier version to set the polling rate, select **Reload** and check both modes. Apply changes only if needed. The panel shows the configured rate for each mode.
+
 Logitech PRO X 2 settings require On-Board Memory Mode and a LIGHTSPEED receiver (`046D:C54D`). If the mouse is in host mode, enable On-Board Memory Mode in G HUB, then select **Reload** in GearPanel. Hardware testing confirmed an active DPI stage of 1200 × 1250 and a wireless polling rate of 500 Hz, followed by restoring the original profile. Other compatible Logitech HID++ mice can show their active DPI and polling rate on their device cards.
 
 ATK F1 V2 Ultimate, Rapoo VT3S Air Max and VGN Y2 Master were tested over 2.4 GHz. VGN Flash Extreme (`1CA6:0103`) was tested over USB. Wired configuration for Rapoo VT3S Air Max, VGN Y2 Master and the other listed VGN magnetic keyboards (`1CA6:0104`, `1CA6:0105`, `391D:2002`) awaits hardware testing. See the [compatibility details](README.md#已支持的设备) and [validation results](VALIDATION.md).

@@ -12,7 +12,8 @@ from device_settings import DeviceSettings, SettingsError
 from drivers.cherry import build_frame
 
 USAGE_PAGE, REPORT_LEN = 0xFF1C, 64
-RATES = (1000, 500, 250, 125)
+# MX 8.3 的有线和无线字段均按官方 polling_rate_option_N 的升序编号。
+RATES = (125, 250, 500, 1000)
 LIGHT_MODES = {3: "静态", 6: "波浪", 7: "混色", 8: "呼吸", 9: "滚动",
                5: "彩雨", 10: "贪吃蛇", 11: "扫描", 0: "雷达",
                1: "涟漪", 2: "响应", 4: "已存自定义灯效"}
@@ -53,13 +54,13 @@ def read(dev, key):
     offset = profile * 64
     # 分包读，避免部分固件对大读请求的差异。
     data = b"".join(exchange(dev, 5, 32, offset + i)[8:40] for i in (0, 32))
-    if data[0] != profile or data[0x35] > 3 or data[0x36] > 3:
+    if data[0] != profile or max(data[0x35], data[0x36]) >= len(RATES):
         raise SettingsError("键盘配置档或回报率无效")
     if data[1] not in LIGHT_MODES or data[2] > 4 or data[3] > 4:
         raise SettingsError("键盘灯效配置不在已适配范围内")
     return DeviceSettings(key, "Cherry MX 8.3 TKL Wireless", "keyboard", RATES[data[0x36]],
                           wired_rate=RATES[data[0x35]], light_mode=data[1],
-                          light_modes=LIGHT_MODES, polling_rates=tuple(reversed(RATES)),
+                          light_modes=LIGHT_MODES, polling_rates=RATES,
                           brightness=data[2], speed=4 - data[3],
                           color="#" + data[6:9].hex().upper(), colorful=bool(data[5]),
                           profile=profile, raw={"profile": data})
